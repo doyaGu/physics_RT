@@ -1,7 +1,8 @@
 # Physics state interface
 
-`PhysicsRT_GetStateApi(1)` returns the version-one function table declared in
-`PhysicsState.h`. Other versions return null. The table contains its byte size and
+Resolve `PhysicsRT_GetStateApi` through dynamic symbol lookup, cast it to
+`PhysicsRTGetStateApi`, and request version one. It returns the function table
+declared in `PhysicsState.h`. Other versions return null. The table contains its byte size and
 version; callers check both before using it. The table is owned by the DLL.
 
 Manager and entity arguments are valid, live handles from the same host process.
