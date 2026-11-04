@@ -73,6 +73,9 @@ add_library(physics_RT SHARED
         PhysicsContact.h
         PhysicsObject.cpp
         PhysicsObject.h
+        PhysicsState.cpp
+        PhysicsState.h
+        PhysicsStateClock.h
         ${PHYSICS_RT_BEHAVIORS_SOURCES}
 )
 target_include_directories(physics_RT PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -83,3 +86,4 @@ target_link_libraries(physics_RT PRIVATE
 if (IVP_ENABLE_X87_EMULATION)
     ivp_enable_numerical_ipo(physics_RT)
 endif ()
+
