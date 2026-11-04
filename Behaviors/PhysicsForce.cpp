@@ -117,6 +117,18 @@ public:
     IVP_U_Float_Point m_Force;
 };
 
+#if PHYSICS_RT_ENABLE_DIAGNOSTICS
+extern "C" __declspec(dllexport) void __cdecl PhysicsRT_DebugForceLayout(unsigned int *layout)
+{
+    static_assert(sizeof(((PhysicsControllerForce *)NULL)->m_Force) == 16, "Unexpected force storage");
+    layout[0] = sizeof(PhysicsControllerForce);
+    layout[1] = offsetof(PhysicsControllerForce, m_Core);
+    layout[2] = offsetof(PhysicsControllerForce, m_Position);
+    layout[3] = offsetof(PhysicsControllerForce, m_Force);
+    layout[4] = sizeof(((PhysicsControllerForce *)NULL)->m_Force);
+}
+#endif
+
 class PhysicsForceCallback : public PhysicsCallback
 {
 public:

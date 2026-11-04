@@ -87,3 +87,18 @@ if (IVP_ENABLE_X87_EMULATION)
     ivp_enable_numerical_ipo(physics_RT)
 endif ()
 
+option(PHYSICS_RT_ENABLE_DIAGNOSTICS "Export internal physics diagnostics" OFF)
+if (PHYSICS_RT_ENABLE_DIAGNOSTICS)
+    target_sources(physics_RT PRIVATE
+            Diagnostics/PhysicsCoreDiagnostics.cpp
+            Diagnostics/PhysicsContactDiagnostics.cpp
+            Diagnostics/PhysicsSolverDiagnostics.cpp
+            Diagnostics/PhysicsDiagnostics.h
+            Diagnostics/PhysicsDiagnosticAccess.h
+    )
+    target_compile_features(physics_RT PRIVATE cxx_std_11)
+endif ()
+target_compile_definitions(physics_RT PRIVATE
+        PHYSICS_RT_ENABLE_DIAGNOSTICS=$<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>
+)
+
