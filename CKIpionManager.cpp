@@ -703,8 +703,9 @@ int CKIpionManager::AddConvexSurface(IVP_SurfaceBuilder_Ledge_Soup *builder, CKM
     IVP_U_Point *pts = new IVP_U_Point[count];
     for (int p = 0; p < count; ++p)
     {
-        VxVector t = *vertices[p] * s;
-        pts[p].set(t.x, t.y, t.z);
+        const VxVector *vertex = vertices[p];
+        pts[p].set(IVP_DOUBLE(vertex->x) * s.x, IVP_DOUBLE(vertex->y) * s.y,
+                   IVP_DOUBLE(vertex->z) * s.z);
 
         points.add(&pts[p]);
     }
