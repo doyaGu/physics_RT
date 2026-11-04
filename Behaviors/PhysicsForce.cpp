@@ -72,7 +72,7 @@ public:
     {
         m_Core = obj->get_core();
         m_Position = pos;
-        m_Force = force;
+        m_Force.set(&force);
 
         if (m_Core)
             IVP_Controller_Manager::add_controller_to_core(this, m_Core);
@@ -101,12 +101,12 @@ public:
             m_Core->calc_at_matrix(m_Core->get_environment()->get_current_time(), &mat);
 
             IVP_U_Point out;
-            mat.vimult3(&m_Force, &out);
+            const IVP_U_Point force_ws(m_Force.k[0], m_Force.k[1], m_Force.k[2]);
+            mat.vimult3(&force_ws, &out);
 
             IVP_U_Float_Point pos(m_Position.k[0], m_Position.k[1], m_Position.k[2]);
             IVP_U_Float_Point fcs(out.k[0], out.k[1], out.k[2]);
-            IVP_U_Float_Point fws(m_Force.k[0], m_Force.k[1], m_Force.k[2]);
-            m_Core->async_push_core(&pos, &fcs, &fws);
+            m_Core->async_push_core(&pos, &fcs, &m_Force);
         }
     }
 
@@ -114,7 +114,7 @@ public:
 
     IVP_Core *m_Core;
     IVP_U_Point m_Position;
-    IVP_U_Point m_Force;
+    IVP_U_Float_Point m_Force;
 };
 
 class PhysicsForceCallback : public PhysicsCallback
