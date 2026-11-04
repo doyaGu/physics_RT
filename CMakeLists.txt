@@ -102,3 +102,12 @@ target_compile_definitions(physics_RT PRIVATE
         PHYSICS_RT_ENABLE_DIAGNOSTICS=$<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>
 )
 
+option(PHYSICS_RT_BUILD_PARITY_TESTS "Build original-image differential tests" OFF)
+if (PHYSICS_RT_BUILD_PARITY_TESTS)
+    if (NOT PHYSICS_RT_ENABLE_DIAGNOSTICS)
+        message(FATAL_ERROR "Differential tests require PHYSICS_RT_ENABLE_DIAGNOSTICS=ON")
+    endif ()
+    enable_testing()
+    add_subdirectory(tests)
+endif ()
+
