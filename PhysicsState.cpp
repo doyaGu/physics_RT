@@ -16,8 +16,14 @@ void IVP_Environment_External_Clock::Reset(IVP_Environment *environment)
     environment->time_of_next_psi = IVP_Time(1.0 / 66.0);
 }
 
-short IVP_Environment_External_Clock::Read(IVP_Environment *environment) { return environment->next_movement_check; }
-void IVP_Environment_External_Clock::Write(IVP_Environment *environment, short value) { environment->next_movement_check = value; }
+short IVP_Environment_External_Clock::Read(IVP_Environment *environment)
+{
+    return environment->next_movement_check;
+}
+void IVP_Environment_External_Clock::Write(IVP_Environment *environment, short value)
+{
+    environment->next_movement_check = value;
+}
 
 static void __cdecl ResetTime(void *opaque, float delta_ms)
 {
@@ -50,7 +56,8 @@ static void __cdecl SetTimeFactor(void *opaque, float factor)
 
 static int __cdecl ReadVelocity(void *opaque, void *entity, float *linear, float *angular)
 {
-    PhysicsObject *object = static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
+    PhysicsObject *object =
+        static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
     if (!object || !object->GetObject())
         return 0;
 
@@ -73,16 +80,23 @@ static int __cdecl ReadVelocity(void *opaque, void *entity, float *linear, float
 
 static int __cdecl IsSleeping(void *opaque, void *entity)
 {
-    PhysicsObject *object = static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
+    PhysicsObject *object =
+        static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
     return object && object->GetObject() && object->GetObject()->get_core()->movement_state >= IVP_MT_CALM;
 }
 
 extern "C" __declspec(dllexport) const PhysicsRTStateApi *__cdecl PhysicsRT_GetStateApi(unsigned int version)
 {
-    static const PhysicsRTStateApi api = {
-        sizeof(PhysicsRTStateApi), 1,
-        ResetTime, ReadBaseline, RestoreBaseline, SetTimeFactor,
-        ReadVelocity, IsSleeping, ivp_srand, ivp_srand_read, ivp_rand
-    };
+    static const PhysicsRTStateApi api = {sizeof(PhysicsRTStateApi),
+                                          1,
+                                          ResetTime,
+                                          ReadBaseline,
+                                          RestoreBaseline,
+                                          SetTimeFactor,
+                                          ReadVelocity,
+                                          IsSleeping,
+                                          ivp_srand,
+                                          ivp_srand_read,
+                                          ivp_rand};
     return version == api.version ? &api : NULL;
 }
