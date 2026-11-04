@@ -13,6 +13,18 @@ env:
 jobs:
   build:
     runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - mode: release
+            diagnostics: 'OFF'
+            extended: 'ON'
+          - mode: diagnostics
+            diagnostics: 'ON'
+            extended: 'ON'
+          - mode: ordinary
+            diagnostics: 'OFF'
+            extended: 'OFF'
 
     env:
       VIRTOOLS_SDK_PATH: ${{github.workspace}}/Virtools-SDK-2.1
@@ -47,7 +59,12 @@ jobs:
       - name: Configure CMake
         # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
         # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
-        run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -A Win32
+        run: >-
+          cmake -B ${{github.workspace}}/build -A Win32
+          -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
+          -DPHYSICS_RT_ENABLE_DIAGNOSTICS=${{matrix.diagnostics}}
+          -DIVP_ENABLE_X87_EMULATION=${{matrix.extended}}
+          -DIVP_BUILD_TESTS=ON
   
       - name: Build
         # Build your program with the given configuration
@@ -57,10 +74,10 @@ jobs:
         working-directory: ${{github.workspace}}/build
         # Execute tests defined by the CMake configuration.
         # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-        run: ctest -C ${{env.BUILD_TYPE}}
+        run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure --no-tests=error
         
       - name: Release Artifact
         uses: actions/upload-artifact@v4.3.3
         with:
-          name: ${{env.PROJECT_NAME}}-${{env.GIT_SHA}}-${{env.BUILD_TYPE}}
+          name: ${{env.PROJECT_NAME}}-${{env.GIT_SHA}}-${{matrix.mode}}-${{env.BUILD_TYPE}}
           path: ${{github.workspace}}/build/${{env.BUILD_TYPE}}/${{env.PROJECT_NAME}}.dll
