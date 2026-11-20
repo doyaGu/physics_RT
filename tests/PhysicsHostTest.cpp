@@ -63,7 +63,7 @@ struct ScopedDeclaration
         return value;
     }
 
-  private:
+private:
     ScopedDeclaration(const ScopedDeclaration &);
     ScopedDeclaration &operator=(const ScopedDeclaration &);
 };
@@ -305,7 +305,7 @@ static void BehaviorPrototypes()
 
 class TestCallback : public PhysicsCallback
 {
-  public:
+public:
     TestCallback(CKIpionManager *manager, CKBehavior *behavior, int &calls, int &deleted, int action = 0)
         : PhysicsCallback(manager, behavior, 2), calls(calls), deleted(deleted), action(action)
     {

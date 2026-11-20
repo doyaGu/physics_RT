@@ -20,34 +20,40 @@ if (CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
     )
 endif ()
 
-aux_source_directory(${CMAKE_CURRENT_SOURCE_DIR}/Behaviors BEHAVIORS_SRCS)
-set(PHYSICS_RT_SOURCES physics_RT.cpp
-                CKIpionManager.cpp
-                CKIpionManager.h
-                PhysicsCallback.cpp
-                PhysicsCallback.h
-                PhysicsContact.cpp
-                PhysicsContact.h
-                PhysicsState.cpp
-                PhysicsState.h
-                PhysicsStateClock.h
-                Convert.h
-                PhysicsSDK.h
-                ${BEHAVIORS_SRCS}
+aux_source_directory("${CMAKE_CURRENT_SOURCE_DIR}/Behaviors" PHYSICS_RT_BEHAVIOR_SOURCES)
+set(PHYSICS_RT_SOURCES
+        physics_RT.cpp
+        CKIpionManager.cpp
+        CKIpionManager.h
+        PhysicsCallback.cpp
+        PhysicsCallback.h
+        PhysicsContact.cpp
+        PhysicsContact.h
+        PhysicsState.cpp
+        PhysicsState.h
+        PhysicsStateClock.h
+        Convert.h
+        PhysicsSDK.h
+        ${PHYSICS_RT_BEHAVIOR_SOURCES}
 )
 if (PHYSICS_RT_ENABLE_DIAGNOSTICS)
     list(APPEND PHYSICS_RT_SOURCES
             Diagnostics/PhysicsCoreDiagnostics.cpp
             Diagnostics/PhysicsContactDiagnostics.cpp
-            Diagnostics/PhysicsSolverDiagnostics.cpp)
+            Diagnostics/PhysicsSolverDiagnostics.cpp
+    )
 endif ()
-ckbb_add_module(physics_RT SOURCES ${PHYSICS_RT_SOURCES} LINKS ${PHYSICS_RT_IVP_LIBRARIES})
+ckbb_add_module(physics_RT
+        SOURCES ${PHYSICS_RT_SOURCES}
+        LINKS ${PHYSICS_RT_IVP_LIBRARIES}
+)
 
 foreach (target physics_RT physics_RTStatic)
     if (TARGET ${target})
         target_compile_definitions(${target} PRIVATE
                 PHYSICS_RT_STABLE_ENTITY_ORDER=1
-                PHYSICS_RT_ENABLE_DIAGNOSTICS=$<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>)
+                PHYSICS_RT_ENABLE_DIAGNOSTICS=$<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>
+        )
         ivp_enable_numerical_ipo(${target})
     endif ()
 endforeach ()
@@ -55,7 +61,7 @@ endforeach ()
 ckbb_tests_enabled(physics_RT _module_tests_enabled)
 if (_module_tests_enabled AND TARGET CK2_3DStatic)
     add_executable(physics_rt_regression_tests
-            tests/test_physics_regressions.cpp
+            tests/PhysicsRegressionTest.cpp
             tests/PhysicsHostTest.cpp
     )
     target_compile_features(physics_rt_regression_tests PRIVATE cxx_std_17)

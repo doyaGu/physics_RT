@@ -95,8 +95,8 @@ static void DeletePhysicsObject(CKIpionManager &manager, CK3dEntity &entity)
 }
 
 static int CreateNamedPolygon(CKIpionManager &manager, CK3dEntity &entity,
-                       CKMesh **convexes, int convexCount,
-                       const char *surfaceName, IVP_Material *material)
+                              CKMesh **convexes, int convexCount,
+                              const char *surfaceName, IVP_Material *material)
 {
     return manager.CreatePhysicsObjectOnParameters(
         &entity,

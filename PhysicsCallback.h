@@ -15,7 +15,7 @@ public:
     PhysicsCallback(CKIpionManager *pm, CKBehavior *beh, int type)
         : m_IpionManager(pm), m_Type(type), m_BehaviorID(beh ? beh->GetID() : 0) {}
     virtual int Execute() = 0;
-    virtual ~PhysicsCallback(){};
+    virtual ~PhysicsCallback() {}
 
     CKBehavior *GetBehavior() const;
 
