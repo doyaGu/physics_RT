@@ -15,7 +15,6 @@
 #include <ivu_x87.hxx>
 #endif
 
-#include <algorithm>
 #include <cmath>
 #include <new>
 

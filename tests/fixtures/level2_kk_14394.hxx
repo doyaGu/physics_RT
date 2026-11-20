@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_LEVEL2_KK_14394_HXX
+#define PHYSICS_RT_FIXTURE_LEVEL2_KK_14394_HXX
+
 // Retail level 2 frame 14394: identical KK inputs choose different contact features.
 alignas(16) static const unsigned char l2_kk_ledge_0[]={
 0x30,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x04,0x06,0x00,0x00,0x02,0x00,0x00,0x00,0x00,0x10,0x00,0x00,0x13,0x00,0x04,0x00,
@@ -335,3 +338,5 @@ alignas(16) static const unsigned char l2_kk_ledge_1[]={
 };
 static const double l2_kk_matrix_1[]={-0.10050085753302877,-0.7982220665625834,-0.5939201209655087,0.0,-0.9258791759416327,0.29355121942221657,-0.23785590834236778,0.0,0.3642078104499807,0.5259935494169945,-0.7685593384891909,0.0,969.987569190177,3.439718672852596,-57.27162342046564,0.0};
 static const int l2_kk_edges[]={44,3080};
+
+#endif // PHYSICS_RT_FIXTURE_LEVEL2_KK_14394_HXX

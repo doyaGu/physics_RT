@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_EARLY_BOX_KK_HXX
+#define PHYSICS_RT_FIXTURE_EARLY_BOX_KK_HXX
+
 // Recorded from retail L1 frame 218, p_minimize_KK RVA 0x31440.
 // Point indices are compacted; geometry, edge cycles and world matrices are unchanged.
 static const double early_kk_matrix_0[16]={0.9999999999997554,9.364059271084119e-21,-6.993822125877215e-07,0.0,-1.1801078683728802e-12,0.9999999999985764,-1.6873575532356206e-06,0.0,6.993822125867258e-07,1.6873575532360331e-06,0.9999999999983319,0.0,-150.5423583984375,17.813753128051758,-144.13043212890625,0.0};
@@ -25,3 +28,5 @@ alignas(16) static const unsigned char early_kk_ledge_1[336]={
     0x00,0x00,0x20,0xc0,0x00,0x00,0x00,0x00,0x00,0x00,0x20,0xc0,0x00,0x00,0x20,0xc0,0x00,0x00,0x20,0x40,0x00,0x00,0x00,0x00,
 };
 static const unsigned int early_kk_edges[2]={24,188};
+
+#endif // PHYSICS_RT_FIXTURE_EARLY_BOX_KK_HXX

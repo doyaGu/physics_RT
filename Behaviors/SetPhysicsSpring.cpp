@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -26,6 +26,7 @@ CKObjectDeclaration *FillBehaviorSetPhysicsSpringDecl()
     od->SetVersion(0x00010001);
     od->SetCreationFunction(CreateSetPhysicsSpringProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -80,7 +81,9 @@ public:
 
     virtual int Execute()
     {
-        CKBehavior *beh = m_Behavior;
+        CKBehavior *beh = GetBehavior();
+        if (!beh)
+            return 1;
 
         CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
         if (!ent)
@@ -158,7 +161,7 @@ public:
         tmpl.anchors[1] = &anchor2;
 
         IVP_Actuator_Spring *spring = m_IpionManager->CreateSpring(&tmpl);
-        m_Behavior->SetLocalParameterValue(0, &spring);
+        beh->SetLocalParameterValue(0, &spring);
 
         return 1;
     }
@@ -168,6 +171,10 @@ int SetPhysicsSpring(const CKBehaviorContext &behcontext)
 {
     CKBehavior *beh = behcontext.Behavior;
     CKContext *context = behcontext.Context;
+
+    CKIpionManager *callbackManager = CKIpionManager::GetManager(context);
+    if (callbackManager && (beh->IsInputActive(0) || beh->IsInputActive(1)))
+        callbackManager->ClearBehaviorCallbacks(beh->GetID());
 
     IVP_Actuator_Spring *spring = NULL;
     beh->GetLocalParameterValue(0, &spring);
@@ -181,6 +188,8 @@ int SetPhysicsSpring(const CKBehaviorContext &behcontext)
                 return CKBR_OWNERERROR;
 
             CKIpionManager *man = CKIpionManager::GetManager(context);
+            if (!man || !man->GetEnvironment() || !man->m_PreSimulateCallbacks)
+                return CKBR_GENERICERROR;
 
             PhysicsSpringCall *cb = new PhysicsSpringCall(man, beh);
             man->m_PreSimulateCallbacks->Process(cb);
@@ -207,11 +216,20 @@ int SetPhysicsSpring(const CKBehaviorContext &behcontext)
 
 CKERROR SetPhysicsSpringCallBack(const CKBehaviorContext &behcontext)
 {
-    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET)
+    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDELETE ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDETACH)
     {
         CKBehavior *beh = behcontext.Behavior;
-        void *handle = NULL;
-        beh->SetLocalParameterValue(0, &handle);
+        IVP_Actuator_Spring *spring = NULL;
+        beh->GetLocalParameterValue(0, &spring);
+
+        CKIpionManager *man = CKIpionManager::GetManager(behcontext.Context);
+        if (spring && man && man->GetEnvironment())
+            delete spring;
+
+        spring = NULL;
+        beh->SetLocalParameterValue(0, &spring);
     }
 
     return CKBR_OK;

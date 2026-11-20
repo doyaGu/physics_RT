@@ -1,115 +1,112 @@
-cmake_minimum_required(VERSION 3.12)
-
-project(physics_RT
-        DESCRIPTION "The Physics Building Blocks for Ballance"
-        HOMEPAGE_URL https://github.com/doyaGu/physics_RT
-        LANGUAGES C CXX
-)
-
-set(CMAKE_CXX_STANDARD 98)
-set(CMAKE_CXX_STANDARD_REQUIRED YES)
-set(CMAKE_CXX_EXTENSIONS YES)
-
-# Add path for custom modules
-list(INSERT CMAKE_MODULE_PATH 0 "${CMAKE_CURRENT_SOURCE_DIR}/CMake")
-
-if (NOT WIN32)
-    message(FATAL_ERROR "Only support Windows.")
-endif ()
-
-# Use relative paths
-if (WIN32)
-    set(CMAKE_USE_RELATIVE_PATHS TRUE)
-    set(CMAKE_SUPPRESS_REGENERATION TRUE)
-endif ()
-
-# Use folders to organize targets in an IDE
-set_property(GLOBAL PROPERTY USE_FOLDERS ON)
-set_property(GLOBAL PROPERTY PREDEFINED_TARGETS_FOLDER "CMakeTargets")
-
-if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    message(STATUS "Setting build type to 'Release' as no build type was specified")
-    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the build type (Debug/Release)" FORCE)
-endif ()
-
-if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-    set(CMAKE_INSTALL_PREFIX "${PROJECT_SOURCE_DIR}/install" CACHE PATH "The root directory of the installation" FORCE)
-    message(STATUS "Setting default install directory to ${CMAKE_INSTALL_PREFIX} as no install directory was specified")
-endif ()
-
-add_compile_definitions($<$<CONFIG:DEBUG>:DEBUG>)
-
-# Disable msvc unsafe warnings
-add_compile_definitions(
-        $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>
-        $<$<C_COMPILER_ID:MSVC>:_CRT_NONSTDC_NO_WARNINGS>
-)
-
-find_package(VirtoolsSDK REQUIRED)
-
-if (NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
-    message(FATAL_ERROR "physics_RT requires a 32-bit (Win32) build")
-endif ()
-
-# The retail DLL contains Ipion's modified Qhull, version "ipion 99/07/10".
-# Its facet ordering is part of collision behaviour; Qhull 8 is not equivalent.
-# FORCE also corrects build directories previously configured with REENTRANT.
-set(IVP_REENTRANT_QHULL OFF CACHE BOOL "Use the bundled original convex hull builder" FORCE)
+# Match the original hull ordering, including in previously configured builds.
 set(IVP_INCLUDE_QHULL ON CACHE BOOL "Include the original convex hull builder" FORCE)
+set(IVP_REENTRANT_QHULL OFF CACHE BOOL "Use the original Ipion hull builder" FORCE)
+option(PHYSICS_RT_ENABLE_DIAGNOSTICS "Export internal Win32 physics diagnostics" OFF)
+option(PHYSICS_RT_BUILD_PARITY_TESTS "Build Win32 original-image differential tests" OFF)
+if (PHYSICS_RT_ENABLE_DIAGNOSTICS AND
+        (NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4))
+    message(FATAL_ERROR "physics_RT internal diagnostics require MSVC Win32")
+endif ()
+if (PHYSICS_RT_BUILD_PARITY_TESTS AND NOT PHYSICS_RT_ENABLE_DIAGNOSTICS)
+    message(FATAL_ERROR "physics_RT differential tests require PHYSICS_RT_ENABLE_DIAGNOSTICS=ON")
+endif ()
 
-# Ipion Virtual Physics: use the upstream source lists and dependencies.
-option(IVP_ENABLE_X87_EMULATION "Reproduce extended precision, rounding and write-back rules" ON)
 add_subdirectory(ivp)
 
-aux_source_directory(${CMAKE_CURRENT_SOURCE_DIR}/Behaviors PHYSICS_RT_BEHAVIORS_SOURCES)
-
-add_library(physics_RT SHARED
-        physics_RT.cpp
-        CKIpionManager.cpp
-        CKIpionManager.h
-        PhysicsCallback.cpp
-        PhysicsCallback.h
-        PhysicsContact.cpp
-        PhysicsContact.h
-        PhysicsObject.cpp
-        PhysicsObject.h
-        PhysicsState.cpp
-        PhysicsState.h
-        PhysicsStateClock.h
-        ${PHYSICS_RT_BEHAVIORS_SOURCES}
-)
-target_include_directories(physics_RT PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(physics_RT PRIVATE
-        ivp_controller ivp_compact_builder ivp_physics ivp_collision
-        CK2 VxMath
-)
-if (IVP_ENABLE_X87_EMULATION)
-    ivp_enable_numerical_ipo(physics_RT)
+set(PHYSICS_RT_IVP_LIBRARIES ivp_controller ivp_compact_builder ivp_physics ivp_collision)
+if (CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
+    set(PHYSICS_RT_IVP_LIBRARIES
+            "$<LINK_GROUP:RESCAN,ivp_controller,ivp_compact_builder,ivp_physics,ivp_surface_manager,ivp_utility,ivp_collision>"
+    )
 endif ()
 
-option(PHYSICS_RT_ENABLE_DIAGNOSTICS "Export internal physics diagnostics" OFF)
+aux_source_directory(${CMAKE_CURRENT_SOURCE_DIR}/Behaviors BEHAVIORS_SRCS)
+set(PHYSICS_RT_SOURCES physics_RT.cpp
+                CKIpionManager.cpp
+                CKIpionManager.h
+                PhysicsCallback.cpp
+                PhysicsCallback.h
+                PhysicsContact.cpp
+                PhysicsContact.h
+                PhysicsState.cpp
+                PhysicsState.h
+                PhysicsStateClock.h
+                Convert.h
+                PhysicsSDK.h
+                ${BEHAVIORS_SRCS}
+)
 if (PHYSICS_RT_ENABLE_DIAGNOSTICS)
-    target_sources(physics_RT PRIVATE
+    list(APPEND PHYSICS_RT_SOURCES
             Diagnostics/PhysicsCoreDiagnostics.cpp
             Diagnostics/PhysicsContactDiagnostics.cpp
-            Diagnostics/PhysicsSolverDiagnostics.cpp
-            Diagnostics/PhysicsDiagnostics.h
-            Diagnostics/PhysicsDiagnosticAccess.h
-    )
-    target_compile_features(physics_RT PRIVATE cxx_std_11)
+            Diagnostics/PhysicsSolverDiagnostics.cpp)
 endif ()
-target_compile_definitions(physics_RT PRIVATE
-        PHYSICS_RT_ENABLE_DIAGNOSTICS=$<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>
-)
+ckbb_add_module(physics_RT SOURCES ${PHYSICS_RT_SOURCES} LINKS ${PHYSICS_RT_IVP_LIBRARIES})
 
-option(PHYSICS_RT_BUILD_PARITY_TESTS "Build original-image differential tests" OFF)
-if (IVP_BUILD_TESTS OR PHYSICS_RT_BUILD_PARITY_TESTS)
-    enable_testing()
-endif ()
-if (PHYSICS_RT_BUILD_PARITY_TESTS)
-    if (NOT PHYSICS_RT_ENABLE_DIAGNOSTICS)
-        message(FATAL_ERROR "Differential tests require PHYSICS_RT_ENABLE_DIAGNOSTICS=ON")
+foreach (target physics_RT physics_RTStatic)
+    if (TARGET ${target})
+        target_compile_definitions(${target} PRIVATE
+                PHYSICS_RT_STABLE_ENTITY_ORDER=1
+                PHYSICS_RT_ENABLE_DIAGNOSTICS=$<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>)
+        ivp_enable_numerical_ipo(${target})
     endif ()
+endforeach ()
+
+ckbb_tests_enabled(physics_RT _module_tests_enabled)
+if (_module_tests_enabled AND TARGET CK2_3DStatic)
+    add_executable(physics_rt_regression_tests
+            tests/test_physics_regressions.cpp
+            tests/PhysicsHostTest.cpp
+    )
+    target_compile_features(physics_rt_regression_tests PRIVATE cxx_std_17)
+    target_compile_definitions(physics_rt_regression_tests PRIVATE
+            CKBB_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    )
+    target_include_directories(physics_rt_regression_tests PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    target_link_libraries(physics_rt_regression_tests PRIVATE
+            CK2_3DStatic
+            ${PHYSICS_RT_IVP_LIBRARIES}
+    )
+    if (TARGET physics_RTStatic)
+        target_link_libraries(physics_rt_regression_tests PRIVATE physics_RTStatic)
+    else ()
+        target_sources(physics_rt_regression_tests PRIVATE ${PHYSICS_RT_SOURCES})
+        target_compile_definitions(physics_rt_regression_tests PRIVATE
+                PHYSICS_RT_ENABLE_DIAGNOSTICS=$<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>)
+    endif ()
+    set_target_properties(physics_rt_regression_tests PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    add_test(NAME physics_rt_regression_tests
+            COMMAND $<TARGET_FILE:physics_rt_regression_tests>)
+    if (WIN32)
+        add_custom_command(TARGET physics_rt_regression_tests POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:physics_rt_regression_tests>
+                $<TARGET_FILE_DIR:physics_rt_regression_tests>
+                COMMAND_EXPAND_LISTS)
+    endif ()
+    set_tests_properties(physics_rt_regression_tests PROPERTIES TIMEOUT 60 LABELS "physics;host")
+elseif (_module_tests_enabled)
+    message(STATUS "physics_RT host tests need CKRE_BUILD_STATIC=ON (CK2_3DStatic)")
+endif ()
+
+if (_module_tests_enabled AND WIN32 AND TARGET physics_RT)
+    add_executable(physics_rt_module_tests tests/PhysicsModuleTest.cpp)
+    target_include_directories(physics_rt_module_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_dependencies(physics_rt_module_tests physics_RT)
+    set_target_properties(physics_rt_module_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    add_custom_command(TARGET physics_rt_module_tests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:physics_RT> $<TARGET_FILE_DIR:physics_rt_module_tests>
+            COMMAND_EXPAND_LISTS)
+    add_test(NAME physics_rt_module_tests COMMAND physics_rt_module_tests
+            $<TARGET_FILE:physics_RT> $<BOOL:${PHYSICS_RT_ENABLE_DIAGNOSTICS}>)
+    set_tests_properties(physics_rt_module_tests PROPERTIES TIMEOUT 30 LABELS "physics;module")
+endif ()
+
+if (PHYSICS_RT_BUILD_PARITY_TESTS)
     add_subdirectory(tests)
 endif ()
-

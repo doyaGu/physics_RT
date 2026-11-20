@@ -8,7 +8,6 @@
 #include <ivu_x87.hxx>
 #endif
 
-#include <algorithm>
 #include <cmath>
 #include <new>
 
@@ -148,7 +147,7 @@ static bool rotation_test()
             for (int n = 0; n < 4; ++n)
             {
                 double e = read<double>(&expected, n * 8), a = read<double>(&actual, n * 8);
-                maximum = std::max(maximum, std::fabs(e - a));
+                maximum = ParityMaximum(maximum, std::fabs(e - a));
                 if (mode == 1 && e != a)
                     ++polynomial_differences;
                 if (std::fabs(e - a) > 2e-15)
@@ -166,7 +165,7 @@ static bool rotation_test()
             at<Multiply>(0x1E7C0)(&expected, &a, &b);
             actual.inline_set_mult_quat(&a, &b);
             for (int n = 0; n < 4; ++n)
-                maximum = std::max(maximum, std::fabs(read<double>(&expected, n * 8) - read<double>(&actual, n * 8)));
+                maximum = ParityMaximum(maximum, std::fabs(read<double>(&expected, n * 8) - read<double>(&actual, n * 8)));
         }
     }
     std::printf("rotation kernel max error %.17g\n", maximum);
@@ -186,10 +185,10 @@ static bool vector_test()
     {
         IVP_U_Float_Point a(0.173f * i, -0.287f * i, 0.1937f * i), b(-0.318f * i, 0.671f * i, 0.219f * i);
         double e = at<Length>(0x1E7A0)(&a), v = a.quad_length();
-        maximum = std::max(maximum, std::fabs(e - v));
+        maximum = ParityMaximum(maximum, std::fabs(e - v));
         e = at<Dot>(0x1B060)(&a, &b);
         v = a.dot_product(&b);
-        maximum = std::max(maximum, std::fabs(e - v));
+        maximum = ParityMaximum(maximum, std::fabs(e - v));
     }
     std::printf("vector kernel max error %.17g\n", maximum);
     return maximum <= 2e-15;

@@ -81,11 +81,11 @@ struct PhysicsRT_ObjectDebugAccess : IVP_Real_Object
 };
 
 PHYSICS_RT_DIAGNOSTIC int __cdecl PhysicsRT_ReadCore(void *opaque, void *entity, PhysicsRTCoreSnapshot *snapshot,
-                                                        unsigned int size)
+                                                     unsigned int size)
 {
     PhysicsObject *object =
         static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
-    return object && object->GetObject() ? ReadCoreSnapshot(object->GetObject()->get_core(), snapshot, size) : 0;
+    return object && object->m_RealObject ? ReadCoreSnapshot(object->m_RealObject->get_core(), snapshot, size) : 0;
 }
 
 PHYSICS_RT_DIAGNOSTIC int __cdecl PhysicsRT_DebugReadCore(void *core, PhysicsRTCoreSnapshot *snapshot,
@@ -230,7 +230,7 @@ PHYSICS_RT_DIAGNOSTIC void *__cdecl PhysicsRT_DebugFindEntityCore(void *opaque, 
 {
     PhysicsObject *object =
         static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
-    return object && object->GetObject() ? object->GetObject()->get_core() : NULL;
+    return object && object->m_RealObject ? object->m_RealObject->get_core() : NULL;
 }
 
 PHYSICS_RT_DIAGNOSTIC void __cdecl PhysicsRT_DebugObjectFrame(void *opaque, double *rotation, float *shift,

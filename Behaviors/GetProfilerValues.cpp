@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -25,6 +25,7 @@ CKObjectDeclaration *FillBehaviorGetProfilerValuesDecl()
     od->SetVersion(0x00010000);
     od->SetCreationFunction(CreateGetProfilerValuesProto);
     od->SetCompatibleClassId(CKCID_BEOBJECT);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -61,6 +62,8 @@ int GetProfilerValues(const CKBehaviorContext &behcontext)
     CKContext *context = behcontext.Context;
 
     CKIpionManager *man = CKIpionManager::GetManager(context);
+    if (!man)
+        return CKBR_GENERICERROR;
 
     if (beh->IsInputActive(1))
     {
@@ -71,16 +74,18 @@ int GetProfilerValues(const CKBehaviorContext &behcontext)
     }
     else
     {
-        beh->SetOutputParameterValue(0, &man->m_HasPhysicsCalls);
-        beh->SetOutputParameterValue(1, &man->m_PhysicalizeCalls);
-        beh->SetOutputParameterValue(2, &man->m_DePhysicalizeCalls);
+        int hasPhysicsCalls = man->m_HasPhysicsCalls;
+        int physicalizeCalls = man->m_PhysicalizeCalls;
+        int dePhysicalizeCalls = man->m_DePhysicalizeCalls;
 
-        float hasPhysicsTime = (float)man->m_HasPhysicsTime.QuadPart;
+        float hasPhysicsTime = man->m_HasPhysicsTime;
+        float dePhysicalizeTime = man->m_DePhysicalizeTime;
+
+        beh->SetOutputParameterValue(0, &hasPhysicsCalls);
+        beh->SetOutputParameterValue(1, &physicalizeCalls);
+        beh->SetOutputParameterValue(2, &dePhysicalizeCalls);
         beh->SetOutputParameterValue(3, &hasPhysicsTime);
-
-        float dePhysicalizeTime = (float)man->m_DePhysicalizeTime.QuadPart;
         beh->SetOutputParameterValue(4, &dePhysicalizeTime);
-
         beh->ActivateInput(0, FALSE);
         beh->ActivateOutput(0, TRUE);
     }

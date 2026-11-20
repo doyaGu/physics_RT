@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -28,6 +28,7 @@ CKObjectDeclaration *FillBehaviorPhysicalizeDecl()
     od->SetVersion(0x00010000);
     od->SetCreationFunction(CreatePhysicalizeProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -94,6 +95,8 @@ int Physicalize(const CKBehaviorContext &behcontext)
         return CKBR_OWNERERROR;
 
     CKIpionManager *man = CKIpionManager::GetManager(context);
+    if (!man || !man->GetEnvironment())
+        return CKBR_GENERICERROR;
 
     if (beh->IsInputActive(0)) // Physicalize
     {
@@ -140,15 +143,23 @@ int Physicalize(const CKBehaviorContext &behcontext)
 
         int convexCount = 1;
         beh->GetLocalParameterValue(0, &convexCount);
+        if (convexCount < 0)
+            convexCount = 0;
 
         int ballCount = 0;
         beh->GetLocalParameterValue(1, &ballCount);
+        if (ballCount < 0)
+            ballCount = 0;
 
         int concaveCount = 0;
         beh->GetLocalParameterValue(2, &concaveCount);
+        if (concaveCount < 0)
+            concaveCount = 0;
 
         int pos = CONVEX;
         CKMesh **convexMeshes = (convexCount > 0) ? new CKMesh *[convexCount] : NULL;
+        VxVector *ballPositions = (ballCount > 0) ? new VxVector[ballCount] : NULL;
+        float *ballRadii = (ballCount > 0) ? new float[ballCount] : NULL;
         CKMesh **concaveMeshes = (concaveCount > 0) ? new CKMesh *[concaveCount] : NULL;
         float ballRadius = 1.0f;
 
@@ -158,7 +169,12 @@ int Physicalize(const CKBehaviorContext &behcontext)
 
         for (int j = 0; j < ballCount; ++j)
         {
-            beh->GetInputParameterValue(pos + 2 * j + 1, &ballRadius);
+            ballPositions[j].Set(0.0f, 0.0f, 0.0f);
+            ballRadii[j] = 1.0f;
+            beh->GetInputParameterValue(pos + 2 * j, &ballPositions[j]);
+            beh->GetInputParameterValue(pos + 2 * j + 1, &ballRadii[j]);
+            if (j == 0)
+                ballRadius = ballRadii[j];
         }
         pos += ballCount * 2;
 
@@ -171,14 +187,22 @@ int Physicalize(const CKBehaviorContext &behcontext)
         VxVector *shiftMassCenterPtr = (!autoCalcMassCenter) ? &shiftMassCenter : NULL;
 
         IVP_Material *material = new IVP_Material_Simple(friction, elasticity);
-        man->m_Materials.add(material);
-        int ret = man->CreatePhysicsObjectOnParameters(ent, convexCount, convexMeshes, ballCount, concaveCount, concaveMeshes,
+        int ret = man->CreatePhysicsObjectOnParameters(ent, convexCount, convexMeshes, ballCount, ballPositions, ballRadii,
+                                                       concaveCount, concaveMeshes,
                                                        ballRadius, collisionSurface, shiftMassCenterPtr, fixed, material,
                                                        mass, collisionGroup, startFrozen, enableCollision,
                                                        autoCalcMassCenter, linearSpeedDampening, rotSpeedDampening);
+        if (ret == CK_OK)
+            man->OwnMaterial(ent, material);
+        else
+            delete material;
 
         if (convexMeshes)
             delete[] convexMeshes;
+        if (ballPositions)
+            delete[] ballPositions;
+        if (ballRadii)
+            delete[] ballRadii;
         if (concaveMeshes)
             delete[] concaveMeshes;
 
@@ -241,7 +265,7 @@ CKERROR PhysicalizeCallBack(const CKBehaviorContext &behcontext)
         if (!collSurfaceParam)
             return CKBR_OK;
 
-        collSurfaceParam->SetValue(mesh->GetName(), strlen(mesh->GetName()) + 1);
+        collSurfaceParam->SetValue(mesh->GetName(), (int)strlen(mesh->GetName()) + 1);
     }
     break;
     case CKM_BEHAVIORSETTINGSEDITED:

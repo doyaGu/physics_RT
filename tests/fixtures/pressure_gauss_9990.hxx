@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_PRESSURE_GAUSS_9990_HXX
+#define PHYSICS_RT_FIXTURE_PRESSURE_GAUSS_9990_HXX
+
 // Retail active Gaussian pressure systems from level 6 frame 9990.
 static const double retail_pressure_gauss_12_epsilon[1]={
     1.0000000000000001e-09,
@@ -80,3 +83,5 @@ static const double retail_pressure_gauss_13_solution[13]={
     0.060123435364407833, -0.053628264834184203, 0.07410275279002923, 0.05010386635468278, -0.93412441421672843, 0.40432318955048396,
     -0.07466953093445397,
 };
+
+#endif // PHYSICS_RT_FIXTURE_PRESSURE_GAUSS_9990_HXX

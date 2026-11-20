@@ -14,7 +14,6 @@
 #include <ivu_x87.hxx>
 #endif
 
-#include <algorithm>
 #include <cmath>
 #include <new>
 
@@ -289,15 +288,7 @@ static bool kk_contact_geometry_test(unsigned int fixture = 0)
     typedef void(__thiscall * Calculate)(void *, const IVP_Compact_Edge *, const IVP_Compact_Edge *,
                                          IVP_Cache_Ledge_Point *, IVP_Cache_Ledge_Point *,
                                          IVP_Impact_Solver_Long_Term *, IVP_U_Float_Point *);
-    HMODULE candidate = LoadLibraryA(PHYSICS_RT_CANDIDATE_DLL);
-    if (!candidate)
-        return false;
-    auto query = reinterpret_cast<void *(__cdecl *)()>(GetProcAddress(candidate, "PhysicsRT_DebugKKContactAddress"));
-    if (!query)
-    {
-        FreeLibrary(candidate);
-        return false;
-    }
+    auto query = &PhysicsRT_DebugKKContactAddress;
     const auto calculate = reinterpret_cast<Calculate>(query());
     const double *matrix_sets[] = {retail_kk_contact_matrices, retail_kk_contact_l6_matrices,
                                    retail_kk_contact_stacked_matrices};
@@ -348,7 +339,7 @@ static bool kk_contact_geometry_test(unsigned int fixture = 0)
             {
                 std::printf("recorded KK normal reproduction %.9g %.9g %.9g\n", expected.surf_normal.k[0],
                             expected.surf_normal.k[1], expected.surf_normal.k[2]);
-                FreeLibrary(candidate);
+
                 return false;
             }
             const bool same = std::memcmp(expected.surf_normal.k, actual.surf_normal.k, 12) == 0 &&
@@ -365,7 +356,7 @@ static bool kk_contact_geometry_test(unsigned int fixture = 0)
             }
         }
     }
-    FreeLibrary(candidate);
+
     std::printf("KK contact geometry mismatches %d / 384\n", differences);
     return differences == 0;
 }
@@ -374,16 +365,7 @@ static bool stacked_face_minimum_test()
 {
     using Minimize = IVP_MRC_TYPE(__thiscall *)(void *, const IVP_Compact_Edge *, const IVP_Compact_Edge *,
                                                 IVP_Cache_Ledge_Point *, IVP_Cache_Ledge_Point *);
-    HMODULE candidate = LoadLibraryA(PHYSICS_RT_CANDIDATE_DLL);
-    if (!candidate)
-        return false;
-    auto query =
-        reinterpret_cast<void *(__cdecl *)(unsigned int)>(GetProcAddress(candidate, "PhysicsRT_DebugMinimizeAddress"));
-    if (!query)
-    {
-        FreeLibrary(candidate);
-        return false;
-    }
+    auto query = &PhysicsRT_DebugMinimizeAddress;
     unsigned int ignored;
     _controlfp_s(&ignored, _PC_64, _MCW_PC);
     const unsigned char *ledges[2] = {stacked_pf_ledge_0, stacked_pf_ledge_1};
@@ -451,7 +433,7 @@ static bool stacked_face_minimum_test()
                     int(reinterpret_cast<const unsigned char *>(native_edge) - ledges[i]), status,
                     md->synapse[i].get_status());
     }
-    FreeLibrary(candidate);
+
     return same;
 }
 

@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_LINEAR_PRESSURE_9990_HXX
+#define PHYSICS_RT_FIXTURE_LINEAR_PRESSURE_9990_HXX
+
 // Retail unilateral pressure system from level 6 frame 9990.
 static const int retail_linear_pressure_active=12;
 static const double retail_linear_pressure_matrix[324]={
@@ -66,3 +69,5 @@ static const double retail_linear_pressure_solution[18]={
     0.14023527973021246, 0, 0.42684576090476561, 3.397417516770882, 0, 3.4937322830345585,
     0, 2.4036014784958795, 2.3174509617311956, 5.9778603355174225, 0, 0,
 };
+
+#endif // PHYSICS_RT_FIXTURE_LINEAR_PRESSURE_9990_HXX

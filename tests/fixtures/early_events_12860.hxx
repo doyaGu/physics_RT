@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_EARLY_EVENTS_12860_HXX
+#define PHYSICS_RT_FIXTURE_EARLY_EVENTS_12860_HXX
+
 // L4 frame 12860: point-distance and S-value inputs before the later clock divergence.
 static const unsigned char l4_early_event_solver_00[]={
 0xc8,0x39,0x43,0x04,0x9b,0xa0,0xe6,0xbf,0x82,0x5d,0x8a,0xd4,0xa0,0x75,0x00,0x40,0x67,0x9f,0x8b,0x9b,0x4f,0x1b,0xdf,0x3f,
@@ -39,3 +42,5 @@ static const unsigned char l4_early_event_solver_11[]={
 };
 static const double l4_early_event_matrix_a11[]={-0.5778254919577003,0.2689703837502599,0.7705664367911951,0.0,0.05942037244999914,-0.927766652869521,0.3683995889807533,0.0,0.813994422696952,0.25865801841142,0.5201049022358212,0.0,970.4656566148692,-42.08862803797501,-306.27657249366365,0.0};
 static const double l4_early_event_matrix_b11[]={-1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,1007.2661743164062,-74.97825622558594,-321.5684509277344,0.0};
+
+#endif // PHYSICS_RT_FIXTURE_EARLY_EVENTS_12860_HXX

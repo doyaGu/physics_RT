@@ -26,7 +26,6 @@
 #include <ivu_x87.hxx>
 #endif
 
-#include <algorithm>
 #include <cmath>
 #include <new>
 
@@ -59,9 +58,8 @@ static bool energy_damping_lifecycle_test()
     using Manager = void *(__cdecl *)();
     using Environment = void *(__thiscall *)(void *, void *, const char *, unsigned int);
     using Setter = void(__thiscall *)(void *, double);
-    // Compare lifecycle behavior within the SDK's accepted range. Retail's
-    // lack of a range guard is a separate, still-unrestored API difference.
-    const double steps[] = {1.0 / 120.0, 1.0 / 30.0, 1.0 / 66.0, 1.0 / 90.0};
+    const double steps[] = {1.0 / 120.0, 1.0 / 30.0, 1.0 / 66.0, 1.0 / 90.0,
+                            1.0 / 240.0, 1.0 / 10.0, 0.001, 0.5};
     int differences = 0, write_scope_differences = 0;
     for (int precision = 0; precision < 3; ++precision)
     {
@@ -123,24 +121,11 @@ static bool energy_damping_lifecycle_test()
                 if ((j < 0xC0 || j >= 0xD0) && packet[j] != before[j])
                     ++write_scope_differences;
         }
-        // Keep the retail-only out-of-range observation explicit, without
-        // treating it as successful full setter parity.
-        at<Setter>(0x13240)(original, 1.0 / 240.0);
-        const double out_of_range_step = read<double>(original, 0xC0),
-                     out_of_range_damping = read<double>(original, 0x148);
-        if (out_of_range_step != 1.0 / 240.0 || std::memcmp(&out_of_range_damping, &original_damping, 8) != 0)
-            ++write_scope_differences;
-        std::printf("retail-only PC%d setter accepts 1/240: %d, damping unchanged: %d; rebuilt range guard remains "
-                    "outside this check\n",
-                    precision == 2   ? 64
-                    : precision == 1 ? 53
-                                     : 24,
-                    out_of_range_step == 1.0 / 240.0, std::memcmp(&out_of_range_damping, &original_damping, 8) == 0);
         delete rebuilt;
         at<Construct>(0x13270)(original);
         at<void(__cdecl *)(void *)>(0x60756)(original);
     }
-    std::printf("damping lifecycle mismatches: %d / 15; setter writes outside step fields: %d\n", differences,
+    std::printf("damping lifecycle mismatches: %d / 27; setter writes outside step fields: %d\n", differences,
                 write_scope_differences);
     return differences == 0 && write_scope_differences == 0;
 }
@@ -548,6 +533,95 @@ static bool sim_unit_split_timing_test()
     return differences == 0;
 }
 
+static bool sim_unit_sleep_order_test(bool reverse)
+{
+    typedef void(__thiscall *Construct)(void *);
+    typedef void *(__cdecl *Manager)();
+    typedef void *(__thiscall *Environment)(void *, void *, const char *, unsigned int);
+    typedef void *(__thiscall *Ball)(void *, const float *, void *, const IVP_U_Quat *, const IVP_U_Point *);
+    typedef void(__thiscall *Speed)(void *, const IVP_U_Float_Point *);
+    typedef void(__thiscall *Wake)(void *);
+    typedef void(__thiscall *Simulate)(void *, double);
+    unsigned int ignored;
+    _controlfp_s(&ignored, _PC_24, _MCW_PC);
+    unsigned char application[0x30];
+    at<Construct>(0x15E70)(application);
+    void *original = at<Environment>(0x137E0)(at<Manager>(0x138B0)(), application, "NeMo", 0x7EFAD621);
+    IVP_Application_Environment native_application;
+    IVP_Environment *native = IVP_Environment_Manager::get_environment_manager()->create_environment(
+        &native_application, "NeMo", 0x7EFAD621);
+    IVP_U_Point gravity(0, 0, 0);
+    at<void(__thiscall *)(void *, const IVP_U_Point *)>(0x13680)(original, &gravity);
+    native->set_gravity(&gravity);
+    const int count = 19;
+    void *original_cores[count] = {};
+    IVP_Core *native_cores[count] = {};
+    int first_slow[count];
+    for (int i = 0; i < count; ++i) first_slow[i] = -1;
+    for (int i = 0; i < count; ++i)
+    {
+        const int role = reverse ? count - 1 - i : i;
+        unsigned char definition[0x70];
+        at<Construct>(0x15EF0)(definition);
+        write<double>(definition, 0x38, 0.0);
+        IVP_Template_Real_Object native_definition;
+        native_definition.speed_damp_factor = 0.0;
+        float radius = 0.5f;
+        IVP_Template_Ball native_ball;
+        native_ball.radius = radius;
+        IVP_U_Point position(role * 4.0, 5.0, 1.0);
+        void *object = at<Ball>(0x13A10)(original, &radius, definition, NULL, &position);
+        IVP_Ball *native_object = native->create_ball(&native_ball, &native_definition, NULL, &position);
+        IVP_U_Float_Point velocity(0.001379f * (role + 1), 0.0007317f * (role % 3), 0.0f);
+        at<Speed>(0xA350)(object, &velocity);
+        native_object->async_add_speed_object_ws(&velocity);
+        at<Wake>(0xA460)(object);
+        native_object->ensure_in_simulation();
+        original_cores[role] = read<void *>(object, 0xA4);
+        native_cores[role] = native_object->get_core();
+    }
+    int differences = 0, slow_samples = 0, sleeping_samples = 0;
+    for (int frame = 0; frame < 1800; ++frame)
+    {
+        active_frame = frame;
+        at<Simulate>(0x138C0)(original, 1.0 / 66.0);
+        native->simulate_dtime(1.0 / 66.0);
+        for (int role = 0; role < count; ++role)
+        {
+            void *expected = original_cores[role];
+            IVP_Core *actual = native_cores[role];
+            const unsigned char state = read<unsigned char>(expected, 0x60);
+            const unsigned char unit_state = read<unsigned char>(read<void *>(expected, 0x1D4), 0);
+            bool same = state == actual->movement_state &&
+                        unit_state == actual->sim_unit_of_core->get_unit_movement_type();
+            if (state == IVP_MT_SLOW)
+            {
+                ++slow_samples;
+                if (first_slow[role] < 0) first_slow[role] = frame;
+            }
+            if (unit_state >= IVP_MT_NOT_SIM) ++sleeping_samples;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const double position = read<double>(expected, 0xB8 + axis * 8);
+                const float speed = read<float>(expected, 0xA4 + axis * 4);
+                same = same && memcmp(&position, &actual->pos_world_f_core_last_psi.k[axis], sizeof(position)) == 0 &&
+                       memcmp(&speed, &actual->speed.k[axis], sizeof(speed)) == 0;
+            }
+            if (!same && ++differences <= 3)
+                printf("sleep order %d frame %d role %d state %d / %d\n", reverse, frame, role, state,
+                       actual->movement_state);
+        }
+    }
+    printf("sleep order %d mismatches %d, slow samples %d, sleeping samples %d, first slow", reverse,
+           differences, slow_samples, sleeping_samples);
+    for (int i = 0; i < count; ++i) printf(" %d", first_slow[i]);
+    printf("\n");
+    delete native;
+    at<Construct>(0x13270)(original);
+    at<void(__cdecl *)(void *)>(0x60756)(original);
+    return differences == 0 && slow_samples > 0 && sleeping_samples > 0;
+}
+
 static bool synchronize_kernel_test()
 {
     typedef void(__thiscall * Construct)(void *);
@@ -908,28 +982,19 @@ static bool inertia_mode_kernel_test()
     return differences == 0 && scale_differences == 0;
 }
 
+extern "C" void *__cdecl PhysicsRT_DebugForceAddress();
+extern "C" void __cdecl PhysicsRT_DebugForceLayout(unsigned int *);
+
 static bool constant_force_kernel_test()
 {
     using Controller = void(__thiscall *)(void *, void *, IVP_U_Vector<IVP_Core> *);
-    HMODULE candidate = ::LoadLibraryA(PHYSICS_RT_CANDIDATE_DLL);
-    if (!candidate)
-    {
-        std::printf("load candidate failed: %lu\n", ::GetLastError());
-        return false;
-    }
-    auto query = reinterpret_cast<void *(__cdecl *)()>(::GetProcAddress(candidate, "PhysicsRT_DebugForceAddress"));
-    auto layout_fn =
-        reinterpret_cast<void(__cdecl *)(unsigned int *)>(::GetProcAddress(candidate, "PhysicsRT_DebugForceLayout"));
-    if (!query || !layout_fn)
-    {
-        ::FreeLibrary(candidate);
-        return false;
-    }
+    auto query = &PhysicsRT_DebugForceAddress;
+    auto layout_fn = &PhysicsRT_DebugForceLayout;
     unsigned int layout[5];
     layout_fn(layout);
     if (layout[0] > 128 || layout[3] + layout[4] > layout[0] || (layout[4] != 16 && layout[4] != 32))
     {
-        ::FreeLibrary(candidate);
+
         return false;
     }
     IVP_Application_Environment app;
@@ -991,7 +1056,7 @@ static bool constant_force_kernel_test()
         }
     }
     delete environment;
-    ::FreeLibrary(candidate);
+
     std::printf("constant force by precision: %d / %d / %d\n", by_precision[0], by_precision[1], by_precision[2]);
     std::printf("constant force mismatches: %d / 384\n", differences);
     return differences == 0;
@@ -1110,8 +1175,9 @@ static bool rescue_push_kernel_test()
                 core->m_world_f_core_last_psi = matrices[i];
                 std::memcpy(old_cores[i] + 0x34, retail_rescue_masses[i], 16);
                 std::memcpy(const_cast<IVP_U_Point_4 *>(core->get_inv_masses()), retail_rescue_masses[i], 16);
-                for (auto *solver : {expected, actual})
+                for (int solverIndex = 0; solverIndex < 2; ++solverIndex)
                 {
+                    unsigned char *solver = solverIndex ? actual : expected;
                     write(solver, 48 + i * 4, &matrices[i]);
                     write(solver, 264 + i * 4, &points[i]);
                     write(solver, 284, &direction);
@@ -1119,8 +1185,9 @@ static bool rescue_push_kernel_test()
                 write(expected, 256 + i * 4, old_cores[i]);
                 write(actual, 256 + i * 4, core);
             }
-            for (auto *solver : {expected, actual})
+            for (int solverIndex = 0; solverIndex < 2; ++solverIndex)
             {
+                unsigned char *solver = solverIndex ? actual : expected;
                 write(solver, 0, retail_rescue_min_speed);
                 for (int i = 0; i < 4; ++i)
                     std::memcpy(solver + 56 + i * 16, retail_rescue_speeds[i], 12);
@@ -1922,10 +1989,10 @@ static bool dynamics_test(const char *scenario)
             {
                 double ep = read<double>(core, 0xB8 + axis * 8), ap = native_core->pos_world_f_core_last_psi.k[axis];
                 double ev = read<float>(core, 0xA4 + axis * 4), av = native_core->speed.k[axis];
-                max_position = std::max(max_position, std::fabs(ep - ap));
-                max_speed = std::max(max_speed, std::fabs(ev - av));
+                max_position = ParityMaximum(max_position, std::fabs(ep - ap));
+                max_speed = ParityMaximum(max_speed, std::fabs(ev - av));
                 const double er = read<float>(core, 0x94 + axis * 4), ar = native_core->rot_speed.k[axis];
-                max_rotation_speed = std::max(max_rotation_speed, std::fabs(er - ar));
+                max_rotation_speed = ParityMaximum(max_rotation_speed, std::fabs(er - ar));
                 if (first < 0 && (ev != av || er != ar || std::fabs(ep - ap) > 1e-7))
                 {
                     first = frame;
@@ -1938,7 +2005,7 @@ static bool dynamics_test(const char *scenario)
             {
                 double er = read<double>(core, 0x108 + component * 8),
                        ar = read<double>(&native_core->q_world_f_core_next_psi, component * 8);
-                max_rotation = std::max(max_rotation, std::fabs(er - ar));
+                max_rotation = ParityMaximum(max_rotation, std::fabs(er - ar));
                 if (first_quaternion < 0 && er != ar)
                 {
                     first_quaternion = frame;

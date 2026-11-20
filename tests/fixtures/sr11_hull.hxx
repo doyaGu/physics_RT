@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_SR11_HULL_HXX
+#define PHYSICS_RT_FIXTURE_SR11_HULL_HXX
+
 // SR11 retail-a hull 116, frame 0: ten identical input points expose triangle-order drift.
 static const double sr11_hull_points[10][3]={
     {-4.65620044966704, 3.5967020389260256, 1.4420208576299416},
@@ -11,3 +14,5 @@ static const double sr11_hull_points[10][3]={
     {-1.0533428971182275, 2.094398370517439, 1.4420209768396717},
     {-1.0533428971182275, 2.094398608936899, -1.3875825422882855},
 };
+
+#endif // PHYSICS_RT_FIXTURE_SR11_HULL_HXX

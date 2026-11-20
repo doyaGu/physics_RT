@@ -1,3 +1,4 @@
+#define PHYSICS_RT_STATE_BUILD
 #include "PhysicsState.h"
 #include "PhysicsStateClock.h"
 #include "CKIpionManager.h"
@@ -25,7 +26,7 @@ void IVP_Environment_External_Clock::Write(IVP_Environment *environment, short v
     environment->next_movement_check = value;
 }
 
-static void __cdecl ResetTime(void *opaque, float delta_ms)
+static void PHYSICS_RT_CALL ResetTime(void *opaque, float delta_ms)
 {
     CKIpionManager *manager = static_cast<CKIpionManager *>(opaque);
     IVP_Environment_External_Clock::Reset(manager->GetEnvironment());
@@ -33,7 +34,7 @@ static void __cdecl ResetTime(void *opaque, float delta_ms)
     manager->m_DeltaTime = delta_ms;
 }
 
-static void __cdecl ReadBaseline(void *opaque, float *factor, short *movement_check, int *seed)
+static void PHYSICS_RT_CALL ReadBaseline(void *opaque, float *factor, short *movement_check, int *seed)
 {
     CKIpionManager *manager = static_cast<CKIpionManager *>(opaque);
     *factor = manager->m_PhysicsTimeFactor;
@@ -41,7 +42,7 @@ static void __cdecl ReadBaseline(void *opaque, float *factor, short *movement_ch
     *seed = ivp_srand_read();
 }
 
-static void __cdecl RestoreBaseline(void *opaque, float factor, short movement_check, int seed)
+static void PHYSICS_RT_CALL RestoreBaseline(void *opaque, float factor, short movement_check, int seed)
 {
     CKIpionManager *manager = static_cast<CKIpionManager *>(opaque);
     manager->m_PhysicsTimeFactor = factor;
@@ -49,43 +50,41 @@ static void __cdecl RestoreBaseline(void *opaque, float factor, short movement_c
     ivp_srand(seed);
 }
 
-static void __cdecl SetTimeFactor(void *opaque, float factor)
+static void PHYSICS_RT_CALL SetTimeFactor(void *opaque, float factor)
 {
     static_cast<CKIpionManager *>(opaque)->m_PhysicsTimeFactor = factor;
 }
 
-static int __cdecl ReadVelocity(void *opaque, void *entity, float *linear, float *angular)
+static int PHYSICS_RT_CALL ReadVelocity(void *opaque, void *entity, float *linear, float *angular)
 {
-    PhysicsObject *object =
-        static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
-    if (!object || !object->GetObject())
+    PhysicsObject *object = static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity));
+    if (!object || !object->m_RealObject)
         return 0;
 
-    VxVector velocity, rotation;
-    object->GetVelocity(linear ? &velocity : NULL, angular ? &rotation : NULL);
+    IVP_Core *core = object->m_RealObject->get_core();
+    IVP_U_Float_Point velocity, rotation;
     if (linear)
     {
-        linear[0] = velocity.x;
-        linear[1] = velocity.y;
-        linear[2] = velocity.z;
+        velocity.add(&core->speed, &core->speed_change);
+        for (int i = 0; i < 3; ++i)
+            linear[i] = velocity.k[i];
     }
     if (angular)
     {
-        angular[0] = rotation.x;
-        angular[1] = rotation.y;
-        angular[2] = rotation.z;
+        rotation.add(&core->rot_speed, &core->rot_speed_change);
+        for (int i = 0; i < 3; ++i)
+            angular[i] = rotation.k[i];
     }
     return 1;
 }
 
-static int __cdecl IsSleeping(void *opaque, void *entity)
+static int PHYSICS_RT_CALL IsSleeping(void *opaque, void *entity)
 {
-    PhysicsObject *object =
-        static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity), FALSE);
-    return object && object->GetObject() && object->GetObject()->get_core()->movement_state >= IVP_MT_CALM;
+    PhysicsObject *object = static_cast<CKIpionManager *>(opaque)->GetPhysicsObject(static_cast<CK3dEntity *>(entity));
+    return object && object->m_RealObject && object->m_RealObject->get_core()->movement_state >= IVP_MT_CALM;
 }
 
-extern "C" __declspec(dllexport) const PhysicsRTStateApi *__cdecl PhysicsRT_GetStateApi(unsigned int version)
+extern "C" PHYSICS_RT_STATE_API const PhysicsRTStateApi *PHYSICS_RT_CALL PhysicsRT_GetStateApi(unsigned int version)
 {
     static const PhysicsRTStateApi api = {sizeof(PhysicsRTStateApi),
                                           1,

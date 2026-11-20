@@ -6,6 +6,12 @@
 #include "CKAttributeManager.h"
 #include "CKIpionManager.h"
 
+PhysicsContactManager::~PhysicsContactManager()
+{
+    while (m_Records.len())
+        RemoveRecord(m_Records.len() - 1);
+}
+
 void PhysicsContactManager::Process(IVP_Time time)
 {
     const int len = m_Records.len();
@@ -14,6 +20,14 @@ void PhysicsContactManager::Process(IVP_Time time)
         PhysicsContactRecord *record = m_Records.element_at(i);
         PhysicsObject *po = record->m_PhysicsObject;
         PhysicsContactData *data = po->m_ContactData;
+        CKBehavior *beh = data ? data->GetBehavior() : NULL;
+        if (!beh || record->m_Index < 0 || record->m_Index >= data->m_GroupOutputCount ||
+            2 * record->m_Index + 1 >= beh->GetOutputCount())
+        {
+            m_Records.remove_at(i);
+            delete record;
+            continue;
+        }
 
         double delta = time - record->m_Time;
         int index = record->m_Index;
@@ -29,7 +43,7 @@ void PhysicsContactManager::Process(IVP_Time time)
             else if (delta > data->m_TimeDelayEnd)
             {
                 output[index].active = FALSE;
-                data->m_Behavior->ActivateOutput(2 * index + 1, TRUE);
+                beh->ActivateOutput(2 * index + 1, TRUE);
                 m_Records.remove_at(i);
                 delete record;
             }
@@ -45,7 +59,7 @@ void PhysicsContactManager::Process(IVP_Time time)
         else if (delta > data->m_TimeDelayStart)
         {
             output[index].active = TRUE;
-            data->m_Behavior->ActivateOutput(2 * index, TRUE);
+            beh->ActivateOutput(2 * index, TRUE);
             m_Records.remove_at(i);
             delete record;
         }
@@ -64,6 +78,8 @@ PhysicsContactRecord *PhysicsContactManager::GetRecord(int index)
 
 void PhysicsContactManager::AddRecord(PhysicsObject *obj, int index, IVP_Time time)
 {
+    if (!obj || !obj->m_ContactData || index < 0 || index >= obj->m_ContactData->m_GroupOutputCount)
+        return;
     bool found = false;
     const int len = m_Records.len();
     for (int i = 0; i < len; ++i)
@@ -142,38 +158,44 @@ int PhysicsContactManager::GetContactID(CK3dEntity *entity) const
     return contactID;
 }
 
-PhysicsContactData::PhysicsContactData(float timeDelayStart, float timeDelayEnd,
-                                       PhysicsContactManager *man, CKBehavior *beh)
-    : m_TimeDelayStart(timeDelayStart), m_TimeDelayEnd(timeDelayEnd), m_Manager(man), m_Behavior(beh)
+PhysicsContactData::PhysicsContactData(float timeDelayStart, float timeDelayEnd, int groupOutputCount,
+                                       PhysicsContactManager *man, CKBehavior *beh, PhysicsObject *object)
+    : m_TimeDelayStart(timeDelayStart), m_TimeDelayEnd(timeDelayEnd),
+      m_GroupOutputCount(groupOutputCount > 0 ? groupOutputCount : 0), m_Manager(man),
+      m_BehaviorID(beh ? beh->GetID() : 0), m_PhysicsObject(object)
 {
-    m_GroupOutputs = new GroupOutput[m_Manager->m_NumberGroupOutput];
+    m_GroupOutputs = m_GroupOutputCount > 0 ? new GroupOutput[m_GroupOutputCount] : NULL;
     m_Listener = NULL;
+}
+
+CKBehavior *PhysicsContactData::GetBehavior() const
+{
+    if (!m_Manager || !m_Manager->m_IpionManager || !m_Manager->m_IpionManager->m_Context || m_BehaviorID == 0)
+        return NULL;
+
+    CKObject *obj = m_Manager->m_IpionManager->m_Context->GetObject(m_BehaviorID);
+    if (!obj || !CKIsChildClassOf(obj, CKCID_BEHAVIOR))
+        return NULL;
+
+    return (CKBehavior *)obj;
 }
 
 PhysicsContactData::~PhysicsContactData()
 {
-    CKBehavior *beh = m_Behavior;
+    if (m_Manager)
+        m_Manager->RemoveRecord(m_PhysicsObject);
+    if (m_PhysicsObject && m_PhysicsObject->m_ContactData == this)
+        m_PhysicsObject->m_ContactData = NULL;
+    delete m_Listener;
 
-    CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
-    if (!ent)
-        return;
-
-    PhysicsObject *po = m_Manager->m_IpionManager->GetPhysicsObject(ent, FALSE);
-    m_Manager->RemoveRecord(po);
-
-    PhysicsContactData *data = NULL;
-    beh->SetLocalParameterValue(1, &data);
-
-    const int count = m_Manager->m_NumberGroupOutput;
-    for (int i = 0; i < count; ++i)
+    CKBehavior *beh = GetBehavior();
+    if (beh)
     {
-        GroupOutput *output = &m_GroupOutputs[i];
-        if (output->active == TRUE)
-        {
-            output->active = FALSE;
-            beh->ActivateOutput(2 * i + 1, TRUE);
-        }
+        PhysicsContactData *empty = NULL;
+        beh->SetLocalParameterValue(1, &empty);
+        for (int i = 0; i < m_GroupOutputCount; ++i)
+            if (m_GroupOutputs[i].active && 2 * i + 1 < beh->GetOutputCount())
+                beh->ActivateOutput(2 * i + 1, TRUE);
     }
-
     delete[] m_GroupOutputs;
 }

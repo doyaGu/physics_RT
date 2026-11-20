@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <cstring>
 
+template <class T> static T ParityMaximum(T a, T b) { return a < b ? b : a; }
+template <class T> static T ParityMinimum(T a, T b) { return b < a ? b : a; }
+
 extern unsigned char *retail;
 extern const char *active_call;
 extern int active_frame;
@@ -25,6 +28,12 @@ template <class T> static void write(void *p, unsigned int offset, T value)
 {
     std::memcpy(static_cast<unsigned char *>(p) + offset, &value, sizeof(value));
 }
+
+extern "C" void *__cdecl PhysicsRT_DebugKKContactAddress();
+extern "C" void *__cdecl PhysicsRT_DebugMinimizeAddress(unsigned int);
+extern "C" void *__cdecl PhysicsRT_DebugEventValueAddress(unsigned int);
+extern "C" void *__cdecl PhysicsRT_DebugPFValueAddress();
+extern "C" void *__cdecl PhysicsRT_DebugPKKKValueAddress();
 
 bool RunCapturedContinuous(const char *directory);
 

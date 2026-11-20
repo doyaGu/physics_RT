@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_PRESSURE_CONTACTS_9990_HXX
+#define PHYSICS_RT_FIXTURE_PRESSURE_CONTACTS_9990_HXX
+
 // Retail level 6 frame 9990 pressure inputs, restricted to contacts of the tracked cube.
 static const float retail_pressure_cores_9990[3][10]={
     {0.339411259f, 0.339411259f, 0.339411259f, 1.0f, 0.0037200253f, -0.300237536f, -0.000874604273f, -0.0292554405f, -0.00175402511f, 0.0692820325f},
@@ -15,3 +18,5 @@ static const float retail_pressure_contacts_9990[9][13]={
     {6.52607142e-08f, -1.0f, 0.00022378251f, -2.38652802f, 0.000933972187f, -2.50097823f, 0.0f, 0.0f, 0.0f, 0.0176062491f, -10.0f, 0.0f, -1.0f},
     {-0.000152937573f, 0.99999994f, -0.000221035414f, 0.0f, 0.0f, 0.0f, 0.44224301f, -0.000105454994f, 2.50059605f, 0.0180479623f, 0.0f, -1.0f, 0.0f},
 };
+
+#endif // PHYSICS_RT_FIXTURE_PRESSURE_CONTACTS_9990_HXX

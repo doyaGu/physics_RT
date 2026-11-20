@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_STACKED_PF_12806_HXX
+#define PHYSICS_RT_FIXTURE_STACKED_PF_12806_HXX
+
 // Vertex/face search inputs for stacked bodies at frame 12806.
 static const double stacked_pf_matrix_0[16]={-5.563353616391039e-06, 1.2523995493098272e-11, 0.99999999998452449, 0, -2.0000061910450961e-06, 0.99999999999799993, -2.3650737169414004e-11, 0, -0.99999999998252453, -2.0000061911457223e-06, -5.5633536163548266e-06, 0, 443.4091796875, -53.27301025390625, -108.73732757568359, 0};
 alignas(16) static const unsigned char stacked_pf_ledge_0[336]={
@@ -48,3 +51,5 @@ alignas(16) static const unsigned char stacked_pf_ledge_1[336]={
     0x73, 0x00, 0x20, 0xc0, 0x73, 0x00, 0x20, 0xc0, 0x73, 0x00, 0x20, 0x40, 0x00, 0x00, 0x00, 0x00,
 };
 static const unsigned int stacked_pf_edges[2]={20, 116};
+
+#endif // PHYSICS_RT_FIXTURE_STACKED_PF_12806_HXX

@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -25,6 +25,7 @@ CKObjectDeclaration *FillBehaviorSetPhysicsGlobalsDecl()
     od->SetVersion(0x00010000);
     od->SetCreationFunction(CreateSetPhysicsGlobalsProto);
     od->SetCompatibleClassId(CKCID_BEOBJECT);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -63,11 +64,13 @@ int SetPhysicsGlobals(const CKBehaviorContext &behcontext)
     beh->GetInputParameterValue(1, &physicsTimeFactor);
 
     CKIpionManager *man = CKIpionManager::GetManager(context);
+    if (!man)
+        return CKBR_GENERICERROR;
 
     if (beh->IsInputActive(0))
     {
         beh->ActivateInput(0, FALSE);
-        if (man)
+        if (man->GetEnvironment())
         {
             man->SetTimeFactor(physicsTimeFactor);
             man->SetGravity(gravity);
@@ -76,11 +79,7 @@ int SetPhysicsGlobals(const CKBehaviorContext &behcontext)
     if (beh->IsInputActive(1))
     {
         beh->ActivateInput(1, FALSE);
-        if (man)
-        {
-            man->DestroyEnvironment();
-            man->CreateEnvironment();
-        }
+        man->Reset();
     }
 
     beh->ActivateOutput(0, TRUE);

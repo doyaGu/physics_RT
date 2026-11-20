@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -25,6 +25,7 @@ CKObjectDeclaration *FillBehaviorDeleteCollisionSurfacesDecl()
     od->SetVersion(0x00010000);
     od->SetCreationFunction(CreateDeleteCollisionSurfacesProto);
     od->SetCompatibleClassId(CKCID_BEOBJECT);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -70,8 +71,11 @@ int DeleteCollisionSurfaces(const CKBehaviorContext &behcontext)
     CKContext *context = behcontext.Context;
 
     CKIpionManager *man = CKIpionManager::GetManager(context);
+    if (!man || !man->m_PreSimulateCallbacks)
+        return CKBR_GENERICERROR;
 
     DeleteCollisionSurfacesCallback *cb = new DeleteCollisionSurfacesCallback(man, beh);
+    man->ClearBehaviorCallbacks(beh->GetID());
     man->m_PreSimulateCallbacks->Process(cb);
 
     beh->ActivateInput(0, FALSE);

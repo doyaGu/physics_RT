@@ -14,7 +14,6 @@
 #include <ivu_x87.hxx>
 #endif
 
-#include <algorithm>
 #include <cmath>
 #include <new>
 
@@ -174,7 +173,8 @@ static bool event_speed_test()
                     seed = 1664525 * seed + 1013904223;
                     input[k] = (int(seed >> 8) - 8388608) * 0.0000001379f;
                 }
-                for (int offset : {0, 9, 12})
+                const int offsets[] = {0, 9, 12};
+                for (int offset : offsets)
                 {
                     const double length = std::sqrt(double(input[offset]) * input[offset] +
                                                     double(input[offset + 1]) * input[offset + 1] +
@@ -556,7 +556,7 @@ static bool continuous_secant_test(bool iterated = false)
             const double v0 = (sample % 13 + 1) * 0.13753123456789, v1 = -(sample % 17 + 1) * 0.237913456789;
             solver.target = iterated ? 0.02500000037252903 : 0.0;
             solver.finish_after = iterated ? 4 + sample % 13 : 1;
-            solver.response_scale = std::min(v0, -v1);
+            solver.response_scale = ParityMinimum(v0, -v1);
             solver.calls = 0;
             double expected = 0.0;
             at<Root>(0x37790)(&solver, &expected, t0.get_seconds(), t1.get_seconds(), solver.target, v0 + solver.target,

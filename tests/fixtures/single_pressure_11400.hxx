@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_SINGLE_PRESSURE_11400_HXX
+#define PHYSICS_RT_FIXTURE_SINGLE_PRESSURE_11400_HXX
+
 // Retail L4 frame 11400, single-contact pressure loses a velocity ULP from cancellation.
 static const unsigned char l4_pressure_contact[]={
 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xd8,0x4c,0x20,0x0d,0xf8,0xff,0x03,0x12,
@@ -22,3 +25,5 @@ static const float l4_pressure_speed[]={3.980173005402321e-06f,-0.30303469300270
 static const float l4_pressure_angular[]={1.5119714736938477f,-0.9497991800308228f,0.10756749659776688f};
 static const float l4_pressure_inverse_mass[]={0.0625f,0.0625f,0.0625f,0.10000000149011612f};
 static const double l4_pressure_event[]={0.015151515151515152,66.0,0.019999999552965164,1.0};
+
+#endif // PHYSICS_RT_FIXTURE_SINGLE_PRESSURE_11400_HXX

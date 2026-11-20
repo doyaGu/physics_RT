@@ -3,19 +3,9 @@
 // Replay the observer's recorded scalar inputs against both implementations.
 bool RunCapturedContinuous(const char *directory)
 {
-    HMODULE candidate = LoadLibraryA(PHYSICS_RT_CANDIDATE_DLL);
-    if (!candidate)
-        return false;
-    using Query = void *(__cdecl *)(unsigned int);
-    using Single = void *(__cdecl *)();
-    const auto query = reinterpret_cast<Query>(GetProcAddress(candidate, "PhysicsRT_DebugEventValueAddress"));
-    const auto pf = reinterpret_cast<Single>(GetProcAddress(candidate, "PhysicsRT_DebugPFValueAddress"));
-    const auto pk = reinterpret_cast<Single>(GetProcAddress(candidate, "PhysicsRT_DebugPKKKValueAddress"));
-    if (!query || !pf || !pk)
-    {
-        FreeLibrary(candidate);
-        return false;
-    }
+    const auto query = &PhysicsRT_DebugEventValueAddress;
+    const auto pf = &PhysicsRT_DebugPFValueAddress;
+    const auto pk = &PhysicsRT_DebugPKKKValueAddress;
     const unsigned rvas[9] = {0x2AB30, 0x2ABC0, 0x2AD90, 0x2AE80, 0x2B530, 0x2B620, 0x2AAE0, 0x2A9C0, 0x2AC40};
     const unsigned sizes[9] = {136, 136, 144, 104, 176, 104, 104, 136, 168};
     unsigned total = 0, differences = 0;
@@ -91,7 +81,6 @@ bool RunCapturedContinuous(const char *directory)
         differences += errors;
         std::printf("captured kind%u mismatches %u / %u\n", kind, errors, cases);
     }
-    FreeLibrary(candidate);
     std::printf("captured continuous mismatches %u / %u\n", differences, total);
     return valid && total > 0 && differences == 0;
 }

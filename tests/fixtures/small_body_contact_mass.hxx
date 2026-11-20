@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_SMALL_BODY_CONTACT_MASS_HXX
+#define PHYSICS_RT_FIXTURE_SMALL_BODY_CONTACT_MASS_HXX
+
 // Retail L1 mass-0.2 body: unique single-contact recalc inputs through frame 11355.
 // Each row: cross normal XYZ, inverse inertia XYZ, inverse mass, observed contact inverse mass.
 static const float retail_small_body_contact_mass[][8]={
@@ -140,3 +143,5 @@ static const float retail_small_body_contact_mass[][8]={
     {-0.078952468931674957f,-0.0436905138194561f,-0.16191276907920837f,4.5144333839416504f,4.5162997245788574f,4.5086760520935059f,5.0f,5.1549601554870605f},
     {-0.078741535544395447f,-0.042734816670417786f,-0.156248539686203f,4.5144333839416504f,4.5162997245788574f,4.5086760520935059f,5.0f,5.1463117599487305f},
 };
+
+#endif // PHYSICS_RT_FIXTURE_SMALL_BODY_CONTACT_MASS_HXX

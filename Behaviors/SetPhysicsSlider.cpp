@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -26,6 +26,7 @@ CKObjectDeclaration *FillBehaviorSetPhysicsSliderDecl()
     od->SetVersion(0x00010001);
     od->SetCreationFunction(CreateSetPhysicsSliderProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -74,7 +75,9 @@ public:
 
     virtual int Execute()
     {
-        CKBehavior *beh = m_Behavior;
+        CKBehavior *beh = GetBehavior();
+        if (!beh)
+            return 1;
 
         CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
         if (!ent)
@@ -86,6 +89,8 @@ public:
 
         CK3dEntity *axisPoint1 = (CK3dEntity *)beh->GetInputParameterObject(AXIS_POINT1);
         CK3dEntity *axisPoint2 = (CK3dEntity *)beh->GetInputParameterObject(AXIS_POINT2);
+        if (!axisPoint1 || !axisPoint2)
+            return 1;
 
         CKBOOL limitations = FALSE;
         beh->GetInputParameterValue(LIMITATIONS, &limitations);
@@ -113,15 +118,14 @@ public:
         VxVector axisPosition1;
         VxVector axisPosition2;
 
-        if (axisPoint1)
-            axisPoint1->GetPosition(&axisPosition1);
-
-        if (axisPoint2)
-            axisPoint2->GetPosition(&axisPosition2);
+        axisPoint1->GetPosition(&axisPosition1);
+        axisPoint2->GetPosition(&axisPosition2);
 
         IVP_U_Point anchor(axisPosition1.x, axisPosition1.y, axisPosition1.z);
         VxVector ax = axisPosition2 - axisPosition1;
         IVP_U_Point axis(ax.x, ax.y, ax.z);
+        if (axis.quad_length() <= 0.0001f)
+            return 1;
 
         tmpl.set_constraint_ws(objR, &anchor, &axis, 3, 2, objA, NULL);
         tmpl.set_constraint_ws(objR, &anchor, &axis, 2, 3, objA, NULL);
@@ -130,7 +134,7 @@ public:
             tmpl.limit_translation_axis(IVP_INDEX_Z, lowerLimit, upperLimit);
 
         IVP_Constraint *constraint = m_IpionManager->CreateConstraint(&tmpl);
-        m_Behavior->SetLocalParameterValue(0, &constraint);
+        beh->SetLocalParameterValue(0, &constraint);
 
         return 1;
     }
@@ -140,6 +144,10 @@ int SetPhysicsSlider(const CKBehaviorContext &behcontext)
 {
     CKBehavior *beh = behcontext.Behavior;
     CKContext *context = behcontext.Context;
+
+    CKIpionManager *callbackManager = CKIpionManager::GetManager(context);
+    if (callbackManager && (beh->IsInputActive(0) || beh->IsInputActive(1)))
+        callbackManager->ClearBehaviorCallbacks(beh->GetID());
 
     IVP_Constraint *constraint = NULL;
     beh->GetLocalParameterValue(0, &constraint);
@@ -153,6 +161,8 @@ int SetPhysicsSlider(const CKBehaviorContext &behcontext)
                 return CKBR_OWNERERROR;
 
             CKIpionManager *man = CKIpionManager::GetManager(context);
+            if (!man || !man->GetEnvironment() || !man->m_PreSimulateCallbacks)
+                return CKBR_GENERICERROR;
 
             PhysicsSliderCall *cb = new PhysicsSliderCall(man, beh);
             man->m_PreSimulateCallbacks->Process(cb);
@@ -179,11 +189,20 @@ int SetPhysicsSlider(const CKBehaviorContext &behcontext)
 
 CKERROR SetPhysicsSliderCallBack(const CKBehaviorContext &behcontext)
 {
-    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET)
+    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDELETE ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDETACH)
     {
         CKBehavior *beh = behcontext.Behavior;
-        void *handle = NULL;
-        beh->SetLocalParameterValue(0, &handle);
+        IVP_Constraint *constraint = NULL;
+        beh->GetLocalParameterValue(0, &constraint);
+
+        CKIpionManager *man = CKIpionManager::GetManager(behcontext.Context);
+        if (constraint && man && man->GetEnvironment())
+            delete constraint;
+
+        constraint = NULL;
+        beh->SetLocalParameterValue(0, &constraint);
     }
 
     return CKBR_OK;

@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -26,6 +26,7 @@ CKObjectDeclaration *FillBehaviorPhysicsBuoyancyDecl()
     od->SetVersion(0x00010000);
     od->SetCreationFunction(CreatePhysicsBuoyancyProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -52,6 +53,8 @@ CKERROR CreatePhysicsBuoyancyProto(CKBehaviorPrototype **pproto)
     proto->DeclareInParameter("Airplane like factor", CKPGUID_FLOAT, "0.0");
     proto->DeclareInParameter("Suction factor", CKPGUID_FLOAT, ".1");
 
+    proto->DeclareLocalParameter("IVP_Handle", CKPGUID_BOOL, "FALSE");
+
     proto->SetFlags(CK_BEHAVIORPROTOTYPE_NORMAL);
     proto->SetFunction(PhysicsBuoyancy);
 
@@ -75,6 +78,8 @@ CKERROR CreatePhysicsBuoyancyProto(CKBehaviorPrototype **pproto)
 #define AIRPLANE_LIKE_FACTOR 10
 #define SUCTION_FACTOR 11
 
+#define INSTALLED 0
+
 class PhysicsBuoyancyCallback : public PhysicsCallback
 {
 public:
@@ -82,10 +87,17 @@ public:
 
     virtual int Execute()
     {
-        CKBehavior *beh = m_Behavior;
+        CKBehavior *beh = GetBehavior();
+        if (!beh)
+            return CKBR_ACTIVATENEXTFRAME;
 
         CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
         if (!ent)
+            return CKBR_ACTIVATENEXTFRAME;
+
+        CKBOOL installed = FALSE;
+        beh->GetLocalParameterValue(INSTALLED, &installed);
+        if (installed)
             return CKBR_ACTIVATENEXTFRAME;
 
         CK3dEntity *surfacePoint1 = (CK3dEntity *)beh->GetInputParameterObject(SURFACE_POINT1);
@@ -122,13 +134,25 @@ public:
         startPoint->GetPosition(&startPos);
         endPoint->GetPosition(&endPos);
 
+        VxVector normal = CrossProduct(pos2 - pos1, pos3 - pos1);
+        if (normal.SquareMagnitude() <= 0.0001f)
+            return CKBR_OK;
+
         IVP_U_Float_Point point1(pos1.x, pos1.y, pos1.z);
         IVP_U_Float_Point point2(pos2.x, pos2.y, pos2.z);
         IVP_U_Float_Point point3(pos3.x, pos3.y, pos3.z);
 
         VxVector vec = endPos - startPos;
         IVP_U_Float_Point speed(vec.x, vec.y, vec.z);
-        speed.fast_normize();
+        if (speed.quad_length() > 0.0001f)
+        {
+            speed.fast_normize();
+            speed.mult(strength);
+        }
+        else
+        {
+            speed.set(0.0f, 0.0f, 0.0f);
+        }
 
         float mediumDensity = 998.0f;
         beh->GetInputParameterValue(MEDIUM_DENSITY, &mediumDensity);
@@ -188,6 +212,9 @@ public:
         IVP_U_Set_Active<IVP_Core> *cores = obj->get_controller_phantom()->get_intruding_cores();
         new IVP_Attacher_To_Cores_Buoyancy(tmpl, cores, descriptor);
 
+        installed = TRUE;
+        beh->SetLocalParameterValue(INSTALLED, &installed);
+
         return CKBR_ACTIVATENEXTFRAME;
     }
 };
@@ -202,10 +229,19 @@ int PhysicsBuoyancy(const CKBehaviorContext &behcontext)
         return CKBR_OWNERERROR;
 
     CKIpionManager *man = CKIpionManager::GetManager(context);
+    if (!man || !man->GetEnvironment() || !man->m_PreSimulateCallbacks)
+        return CKBR_GENERICERROR;
 
-    PhysicsBuoyancyCallback *cb = new PhysicsBuoyancyCallback(man, beh);
-    man->m_PreSimulateCallbacks->Process(cb);
+    CKBOOL installed = FALSE;
+    beh->GetLocalParameterValue(INSTALLED, &installed);
+    if (!installed)
+    {
+        man->ClearBehaviorCallbacks(beh->GetID());
+        PhysicsBuoyancyCallback *cb = new PhysicsBuoyancyCallback(man, beh);
+        man->m_PreSimulateCallbacks->Process(cb);
+    }
 
+    beh->ActivateInput(0, FALSE);
     beh->ActivateOutput(0, TRUE);
     return CKBR_OK;
 }
@@ -214,8 +250,13 @@ CKERROR PhysicsBuoyancyCallBack(const CKBehaviorContext &behcontext)
 {
     CKBehavior *beh = behcontext.Behavior;
 
-    if (!beh->GetOwner())
-        return CKBR_OWNERERROR;
+    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDELETE ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDETACH)
+    {
+        CKBOOL installed = FALSE;
+        beh->SetLocalParameterValue(INSTALLED, &installed);
+    }
 
     return CKBR_OK;
 }

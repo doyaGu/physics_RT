@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -26,6 +26,7 @@ CKObjectDeclaration *FillBehaviorPhysicsForceDecl()
     od->SetVersion(0x00010000);
     od->SetCreationFunction(CreatePhysicsForceProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -64,6 +65,7 @@ CKERROR CreatePhysicsForceProto(CKBehaviorPrototype **pproto)
 #define DIRECTION 2
 #define DIRECTION_REF 3
 #define FORCE_VALUE 4
+
 
 class PhysicsControllerForce : public IVP_Controller_Independent
 {
@@ -136,7 +138,9 @@ public:
 
     virtual int Execute()
     {
-        CKBehavior *beh = m_Behavior;
+        CKBehavior *beh = GetBehavior();
+        if (!beh)
+            return 1;
 
         CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
         if (!ent)
@@ -201,6 +205,10 @@ int PhysicsForce(const CKBehaviorContext &behcontext)
     CKBehavior *beh = behcontext.Behavior;
     CKContext *context = behcontext.Context;
 
+    CKIpionManager *callbackManager = CKIpionManager::GetManager(context);
+    if (callbackManager && (beh->IsInputActive(0) || beh->IsInputActive(1)))
+        callbackManager->ClearBehaviorCallbacks(beh->GetID());
+
     PhysicsControllerForce *controller = NULL;
     beh->GetLocalParameterValue(0, &controller);
 
@@ -213,6 +221,8 @@ int PhysicsForce(const CKBehaviorContext &behcontext)
                 return CKBR_OWNERERROR;
 
             CKIpionManager *man = CKIpionManager::GetManager(context);
+            if (!man || !man->GetEnvironment() || !man->m_PreSimulateCallbacks)
+                return CKBR_GENERICERROR;
 
             PhysicsForceCallback *cb = new PhysicsForceCallback(man, beh);
             man->m_PreSimulateCallbacks->Process(cb);
@@ -239,11 +249,20 @@ int PhysicsForce(const CKBehaviorContext &behcontext)
 
 CKERROR PhysicsForceCallBack(const CKBehaviorContext &behcontext)
 {
-    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET)
+    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDELETE ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDETACH)
     {
         CKBehavior *beh = behcontext.Behavior;
-        void *handle = NULL;
-        beh->SetLocalParameterValue(0, &handle);
+        PhysicsControllerForce *controller = NULL;
+        beh->GetLocalParameterValue(0, &controller);
+
+        CKIpionManager *man = CKIpionManager::GetManager(behcontext.Context);
+        if (controller && man && man->GetEnvironment())
+            delete controller;
+
+        controller = NULL;
+        beh->SetLocalParameterValue(0, &controller);
     }
 
     return CKBR_OK;

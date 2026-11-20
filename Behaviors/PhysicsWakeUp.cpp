@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -25,6 +25,7 @@ CKObjectDeclaration *FillBehaviorPhysicsWakeUpDecl()
     od->SetVersion(0x00010000);
     od->SetCreationFunction(CreatePhysicsWakeUpProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -54,7 +55,11 @@ public:
 
     virtual int Execute()
     {
-        CK3dEntity *ent = (CK3dEntity *)m_Behavior->GetTarget();
+        CKBehavior *beh = GetBehavior();
+        if (!beh)
+            return 1;
+
+        CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
         if (!ent)
             return 1;
 
@@ -78,8 +83,11 @@ int PhysicsWakeUp(const CKBehaviorContext &behcontext)
         return CKBR_OWNERERROR;
 
     CKIpionManager *man = CKIpionManager::GetManager(context);
+    if (!man || !man->GetEnvironment() || !man->m_PreSimulateCallbacks)
+        return CKBR_GENERICERROR;
 
     PhysicsWakeUpCallback *cb = new PhysicsWakeUpCallback(man, beh);
+    man->ClearBehaviorCallbacks(beh->GetID());
     man->m_PreSimulateCallbacks->Process(cb);
 
     beh->ActivateInput(0, FALSE);

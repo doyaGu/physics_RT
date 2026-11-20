@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_SCENE_PIERCE_HXX
+#define PHYSICS_RT_FIXTURE_SCENE_PIERCE_HXX
+
 // Ten actual L1 volume hull inputs whose retail pierce indices differ.
 static const double scene_pierce_points_0[8][3]={
     {-2.499998092651367,0.20255565643310547,0.3125043511390686},
@@ -258,3 +261,5 @@ static const ScenePierceCase scene_pierce_cases[]={
     {scene_pierce_points_8,55},
     {scene_pierce_points_9,9},
 };
+
+#endif // PHYSICS_RT_FIXTURE_SCENE_PIERCE_HXX

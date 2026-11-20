@@ -6,10 +6,43 @@
 #include "CK3dObject.h"
 #include "CKParameterOut.h"
 #include "VxMatrix.h"
+#include "VxWindowFunctions.h"
+#include "VxScalar.h"
 
 #include "ivp_performancecounter.hxx"
 #include "ivp_surbuild_pointsoup.hxx"
 #include "ivp_surman_polygon.hxx"
+#include "ivu_fpu.hxx"
+
+#include <float.h>
+
+static bool IsPhysicsHandleBehavior(CKGUID guid)
+{
+    return guid == CKGUID(0x5e624f0a, 0x35160450) || // Set Physics Ball Joint
+           guid == CKGUID(0x7435488d, 0x201d1188) || // PhysicsCollDetection
+           guid == CKGUID(0x56e20c57, 0xb926068) ||  // SetPhysicsForce
+           guid == CKGUID(0x41cd3653, 0x0de60c1d) || // Set Physics Hinge
+           guid == CKGUID(0x2973360e, 0x23d31aa7) || // Set Physics Slider
+           guid == CKGUID(0x24a06a3a, 0x07100fce) || // Set Physics Spring
+           guid == CKGUID(0x199e4cf1, 0x545a78fe) || // PhysicsContinuousContact
+           guid == CKGUID(0x2c015f2b, 0x5b147512);   // PhysicsBuoyancy
+}
+
+static bool IsZeroVector(const VxVector &v)
+{
+    return fabsf(v.x) <= 0.0001f && fabsf(v.y) <= 0.0001f && fabsf(v.z) <= 0.0001f;
+}
+
+static void DeleteCollisionSurfaceOwner(PhysicsCollisionSurface *surface)
+{
+    if (!surface)
+        return;
+
+    delete surface->m_SurfaceManager;
+    if (surface->m_CompactSurface)
+        ivp_free_aligned(surface->m_CompactSurface);
+    delete surface;
+}
 
 class PhysicsObjectListener : public IVP_Listener_Object
 {
@@ -31,7 +64,8 @@ public:
         if (!entity)
             return;
 
-        PhysicsObject *po = m_IpionManager->GetPhysicsObject(entity, FALSE);
+        m_IpionManager->ResetPhysicsBehaviorHandles(entity, TRUE);
+        PhysicsObject *po = m_IpionManager->GetPhysicsObject(entity);
         if (po && po->m_ContactData)
         {
             delete po->m_ContactData;
@@ -67,39 +101,125 @@ private:
     CKIpionManager *m_IpionManager;
 };
 
+class PhysicsCollisionListener : public IVP_Listener_Collision
+{
+public:
+    explicit PhysicsCollisionListener(CKIpionManager *man)
+        : IVP_Listener_Collision(IVP_LISTENER_COLLISION_CALLBACK_POST_COLLISION |
+                                 IVP_LISTENER_COLLISION_CALLBACK_FRICTION),
+          m_IpionManager(man) {}
+
+    virtual void event_friction_created(IVP_Event_Friction *friction)
+    {
+        if (!friction)
+            return;
+
+        IVP_Contact_Situation *situation = friction->contact_situation;
+
+        CK3dEntity *entity1 = (CK3dEntity *)situation->objects[0]->client_data;
+        if (!entity1)
+            return;
+
+        PhysicsObject *po1 = m_IpionManager->GetPhysicsObject(entity1);
+        if (!po1)
+            return;
+
+        if (po1->m_FrictionCount == 0)
+            po1->m_FrictionTime = friction->environment->get_current_time();
+        ++po1->m_FrictionCount;
+
+        CK3dEntity *entity2 = (CK3dEntity *)situation->objects[1]->client_data;
+        if (!entity2)
+            return;
+
+        PhysicsObject *po2 = m_IpionManager->GetPhysicsObject(entity2);
+        if (!po2)
+            return;
+
+        if (po2->m_FrictionCount == 0)
+            po2->m_FrictionTime = friction->environment->get_current_time();
+        ++po2->m_FrictionCount;
+    }
+
+    virtual void event_friction_deleted(IVP_Event_Friction *friction)
+    {
+        if (!friction)
+            return;
+
+        IVP_Contact_Situation *situation = friction->contact_situation;
+
+        CK3dEntity *entity1 = (CK3dEntity *)situation->objects[0]->client_data;
+        if (!entity1)
+            return;
+
+        PhysicsObject *po1 = m_IpionManager->GetPhysicsObject(entity1);
+        if (!po1)
+            return;
+
+        --po1->m_FrictionCount;
+
+        CK3dEntity *entity2 = (CK3dEntity *)situation->objects[1]->client_data;
+        if (!entity2)
+            return;
+
+        PhysicsObject *po2 = m_IpionManager->GetPhysicsObject(entity2);
+        if (!po2)
+            return;
+
+        --po2->m_FrictionCount;
+    }
+
+private:
+    CKIpionManager *m_IpionManager;
+};
+
 CKIpionManager::CKIpionManager(CKContext *context)
     : CKBaseManager(context, TT_PHYSICS_MANAGER_GUID, "TT Physics Manager")
 {
+    ivp_set_fpu_control_word_callbacks(VxGetFPUControlWord, VxSetFPUControlWord);
+    m_HasPhysicsCalls = 0;
+    m_PhysicalizeCalls = 0;
+    m_DePhysicalizeCalls = 0;
+    m_HasPhysicsTime = 0.0f;
+    m_DePhysicalizeTime = 0.0f;
+    field_FC = 0.0f;
+    field_104 = 0.0f;
+
     m_CollisionFilterExclusivePair = NULL;
     m_PreSimulateCallbacks = NULL;
     m_PostSimulateCallbacks = NULL;
     m_ContactManager = NULL;
+    m_CollisionListener = NULL;
     m_ObjectListener = NULL;
     m_Environment = NULL;
     m_TimeManager = NULL;
     m_DeltaTime = 0.0f;
     m_PhysicsDeltaTime = 0.0f;
-    m_PhysicsTimeFactor = 0.0f;
+    m_PhysicsTimeFactor = 0.001f;
+    m_CallbackProcessingDepth = 0;
+    m_ResetRequested = FALSE;
     m_CollisionSurfaces = NULL;
     m_CollDetectionIDAttribType = -1;
-    m_HasPhysicsCalls = 0;
-    m_PhysicalizeCalls = 0;
-    m_DePhysicalizeCalls = 0;
-    m_HasPhysicsTime = {};
-    m_DePhysicalizeTime = {};
 
     if (context->RegisterNewManager(this) == CKERR_MANAGERALREADYEXISTS)
-        ::OutputDebugStringA("Manager already exists");
+        context->OutputToConsole("Manager already exists", TRUE);
 }
 
-CKIpionManager::~CKIpionManager() {}
+CKIpionManager::~CKIpionManager()
+{
+    DestroyEnvironment();
+    DeleteCollisionSurfaces();
+    ClearLiquidSurfaces();
+}
 
 CKERROR CKIpionManager::OnCKInit()
 {
-    m_CollisionSurfaces = new IVP_U_String_Hash(64);
+    if (!m_CollisionSurfaces)
+        m_CollisionSurfaces = new IVP_U_String_Hash(64);
 
     m_TimeManager = m_Context->GetTimeManager();
     m_PhysicsTimeFactor = 0.001f;
+    ResetProfiler();
 
     return CK_OK;
 }
@@ -108,6 +228,7 @@ CKERROR CKIpionManager::OnCKEnd()
 {
     DestroyEnvironment();
     DeleteCollisionSurfaces();
+    ClearLiquidSurfaces();
 
     m_TimeManager = NULL;
 
@@ -155,7 +276,8 @@ CKERROR CKIpionManager::PostClearAll()
 
 CKERROR CKIpionManager::PostProcess()
 {
-    Simulate(m_TimeManager->GetLastDeltaTime());
+    if (m_TimeManager)
+        Simulate(m_TimeManager->GetLastDeltaTime());
 
     return CK_OK;
 }
@@ -171,12 +293,21 @@ CKERROR CKIpionManager::SequenceToBeDeleted(CK_ID *objids, int count)
             PhysicsObject *po = GetPhysicsObject(ent);
             if (po)
             {
-                po->m_RealObject->delete_silently();
+                IVP_Real_Object *realObject = po->m_RealObject;
+                if (realObject)
+                    realObject->delete_silently();
                 RemovePhysicsObject(ent);
 
-                if (m_MovableObjects.index_of(po->m_RealObject) != -1)
-                    m_MovableObjects.remove(po->m_RealObject);
+                if (realObject && m_MovableObjects.index_of(realObject) != -1)
+                    m_MovableObjects.remove(realObject);
             }
+        }
+        else if (CKIsChildClassOf(obj, CKCID_BEHAVIOR))
+        {
+            CKBehavior *beh = (CKBehavior *)obj;
+            ClearBehaviorCallbacks(beh->GetID());
+            if (IsPhysicsHandleBehavior(beh->GetPrototypeGuid()))
+                beh->CallCallbackFunction(CKM_BEHAVIORRESET);
         }
     }
 
@@ -185,12 +316,78 @@ CKERROR CKIpionManager::SequenceToBeDeleted(CK_ID *objids, int count)
 
 void CKIpionManager::Reset()
 {
+    if (m_CallbackProcessingDepth > 0)
+    {
+        m_ResetRequested = TRUE;
+        return;
+    }
+
     DestroyEnvironment();
 
     m_PhysicsTimeFactor = 0.001f;
+    m_DeltaTime = 0.0f;
+    m_PhysicsDeltaTime = 0.0f;
+    m_ResetRequested = FALSE;
     m_PhysicsObjects.Clear();
+    ClearCollisionSurfaces();
+    ClearLiquidSurfaces();
 
     CreateEnvironment();
+}
+
+CKBOOL CKIpionManager::ProcessPendingReset()
+{
+    if (!m_ResetRequested || m_CallbackProcessingDepth > 0)
+        return FALSE;
+
+    Reset();
+    return TRUE;
+}
+
+void CKIpionManager::ResetPhysicsBehaviorHandles(CK3dEntity *entity, CKBOOL deleting)
+{
+    if (!m_Context)
+        return;
+
+    CK_ID *ids = m_Context->GetObjectsListByClassID(CKCID_BEHAVIOR);
+    const int count = m_Context->GetObjectsCountByClassID(CKCID_BEHAVIOR);
+
+    for (int i = 0; i < count; ++i)
+    {
+        CKBehavior *beh = (CKBehavior *)m_Context->GetObject(ids[i]);
+        if (!beh)
+            continue;
+
+        const CKGUID guid = beh->GetPrototypeGuid();
+        if (!IsPhysicsHandleBehavior(guid))
+            continue;
+        if (entity && beh->GetTarget() != entity)
+        {
+            const bool joint = guid == CKGUID(0x5e624f0a, 0x35160450) ||
+                               guid == CKGUID(0x41cd3653, 0x0de60c1d) ||
+                               guid == CKGUID(0x2973360e, 0x23d31aa7) ||
+                               guid == CKGUID(0x24a06a3a, 0x07100fce);
+            if (!joint || beh->GetInputParameterObject(0) != entity)
+                continue;
+        }
+        ClearBehaviorCallbacks(beh->GetID());
+        if (deleting && guid == CKGUID(0x24a06a3a, 0x07100fce))
+        {
+            // IVP destroys anchored springs before its global object event.
+            void *handle = NULL;
+            beh->SetLocalParameterValue(0, &handle);
+        }
+        else
+            beh->CallCallbackFunction(CKM_BEHAVIORRESET);
+    }
+}
+
+void CKIpionManager::ClearBehaviorCallbacks(CK_ID behaviorID)
+{
+    if (m_PreSimulateCallbacks)
+        m_PreSimulateCallbacks->ClearBehavior(behaviorID);
+    if (m_PostSimulateCallbacks)
+        m_PostSimulateCallbacks->ClearBehavior(behaviorID);
 }
 
 int CKIpionManager::GetPhysicsObjectCount() const
@@ -202,13 +399,8 @@ PhysicsObject *CKIpionManager::GetPhysicsObject(CK3dEntity *entity)
 {
     if (!entity)
         return NULL;
-
-    PhysicsObject *obj = NULL;
     PhysicsObjectTable::Iterator it = m_PhysicsObjects.Find(entity->GetID());
-    if (it != m_PhysicsObjects.End())
-        obj = &*it;
-
-    return obj;
+    return it == m_PhysicsObjects.End() ? NULL : &*it;
 }
 
 PhysicsObject *CKIpionManager::GetPhysicsObject(CK3dEntity *entity, CKBOOL logging)
@@ -216,8 +408,7 @@ PhysicsObject *CKIpionManager::GetPhysicsObject(CK3dEntity *entity, CKBOOL loggi
     if (!entity)
         return NULL;
 
-    LARGE_INTEGER begin;
-    ::QueryPerformanceCounter(&begin);
+    VxTimeProfiler profiler;
 
     ++m_HasPhysicsCalls;
 
@@ -233,45 +424,80 @@ PhysicsObject *CKIpionManager::GetPhysicsObject(CK3dEntity *entity, CKBOOL loggi
         obj = &*it;
     }
 
-    LARGE_INTEGER end;
-    ::QueryPerformanceCounter(&end);
-
-    m_DePhysicalizeTime.QuadPart = end.QuadPart - begin.QuadPart;
-    if (m_DePhysicalizeTime.QuadPart > m_HasPhysicsTime.QuadPart)
-        m_HasPhysicsTime.QuadPart = m_DePhysicalizeTime.QuadPart;
+    m_DePhysicalizeTime = profiler.Current();
+    if (m_DePhysicalizeTime > m_HasPhysicsTime)
+        m_HasPhysicsTime = m_DePhysicalizeTime;
 
     return obj;
 }
 
 void CKIpionManager::RemovePhysicsObject(CK3dEntity *entity)
 {
-    if (entity)
-        m_PhysicsObjects.Remove(entity->GetID());
+    if (!entity)
+        return;
+
+    const CK_ID owner = entity->GetID();
+    m_PhysicsObjects.Remove(owner);
+    DeletePrivateCollisionSurface(owner);
+    DeleteMaterial(owner);
 }
 
 int CKIpionManager::CreatePhysicsObjectOnParameters(CK3dEntity *target, int convexCount, CKMesh **convexes,
-                                                    int ballCount, int concaveCount, CKMesh **concaves,
+                                                    int ballCount, VxVector *ballPositions, float *ballRadii,
+                                                    int concaveCount, CKMesh **concaves,
                                                     float ballRadius, CKSTRING collisionSurface,
                                                     VxVector *shiftMassCenter, CKBOOL fixed, IVP_Material *material,
                                                     float mass, CKSTRING collisionGroup, CKBOOL startFrozen,
                                                     CKBOOL enableCollision, CKBOOL autoCalcMassCenter,
                                                     float linearSpeedDampening, float rotSpeedDampening)
 {
+    if (!target || !m_Environment || convexCount < 0 || ballCount < 0 || concaveCount < 0 ||
+        (convexCount > 0 && !convexes) || (concaveCount > 0 && !concaves))
+        return CKERR_INVALIDPARAMETER;
+
+    if (GetPhysicsObject(target))
+        return CKERR_ALREADYPRESENT;
+    if (collisionGroup && strlen(collisionGroup) >= IVP_NO_COLL_GROUP_STRING_LEN)
+        return CKERR_INVALIDPARAMETER;
+
     VxVector scale;
     target->GetScale(&scale);
 
     IVP_Real_Object *obj = NULL;
 
-    if (ballCount != 0 || !collisionSurface || collisionSurface[0] == '\0')
+    if (ballCount > 0 || !collisionSurface || collisionSurface[0] == '\0')
     {
         if (!collisionSurface || collisionSurface[0] == '\0')
             enableCollision = FALSE;
 
-        obj = CreatePhysicsBall(target->GetName(), mass, ballRadius, material, linearSpeedDampening, rotSpeedDampening,
-                                target, startFrozen, fixed, collisionGroup, enableCollision, shiftMassCenter);
+        if (ballCount > 0)
+        {
+            const float firstRadius = (ballRadii && ballRadii[0] > 0.0f) ? ballRadii[0] : ballRadius;
+            const VxVector firstPosition = ballPositions ? ballPositions[0] : VxVector(0.0f, 0.0f, 0.0f);
+            if (ballCount == 1 && IsZeroVector(firstPosition))
+            {
+                obj = CreatePhysicsBall(target->GetName(), mass, firstRadius, material, linearSpeedDampening,
+                                        rotSpeedDampening, target, startFrozen, fixed, collisionGroup,
+                                        enableCollision, shiftMassCenter);
+            }
+            else
+            {
+                obj = CreatePhysicsMultiBall(target->GetName(), mass, ballCount, ballPositions, ballRadii, material,
+                                             linearSpeedDampening, rotSpeedDampening, target, startFrozen, fixed,
+                                             collisionGroup, enableCollision, shiftMassCenter, &scale);
+            }
+        }
+        else
+        {
+            obj = CreatePhysicsBall(target->GetName(), mass, ballRadius, material, linearSpeedDampening,
+                                    rotSpeedDampening, target, startFrozen, fixed, collisionGroup,
+                                    enableCollision, shiftMassCenter);
+        }
     }
     else
     {
+        // Collision Surface is the caller-provided stable identity. Geometry is
+        // only consumed to populate that named cache entry on the first miss.
         IVP_SurfaceManager *surman = GetCollisionSurface(collisionSurface);
         if (!surman)
         {
@@ -304,8 +530,14 @@ int CKIpionManager::CreatePhysicsObjectOnParameters(CK3dEntity *target, int conv
             if (ledgeCount != 0)
             {
                 IVP_Compact_Surface *compactSurface = builder.compile();
-                surman = new IVP_SurfaceManager_Polygon(compactSurface);
-                AddCollisionSurface(collisionSurface, surman);
+                if (compactSurface)
+                {
+                    surman = new IVP_SurfaceManager_Polygon(compactSurface);
+                    if (surman)
+                        AddCollisionSurface(collisionSurface, surman, compactSurface);
+                    else
+                        ivp_free_aligned(compactSurface);
+                }
             }
             else
             {
@@ -313,17 +545,79 @@ int CKIpionManager::CreatePhysicsObjectOnParameters(CK3dEntity *target, int conv
             }
         }
 
+        if (!surman)
+            return CKERR_INVALIDPARAMETER;
+
         obj = CreatePhysicsPolygon(target->GetName(), mass, material, linearSpeedDampening, rotSpeedDampening, target,
                                    startFrozen, fixed, collisionGroup, enableCollision, surman, shiftMassCenter);
+    }
+
+    if (!obj)
+    {
+        m_Context->OutputToConsoleEx("Error: failed to create physics object for %s !\n", target->GetName());
+        return CKERR_INVALIDPARAMETER;
     }
 
     obj->client_data = target;
 
     PhysicsObject po;
     po.m_RealObject = obj;
+    // The visual scale belongs to this physicalization. Re-extracting it from
+    // each rounded pose feeds matrix error back into subsequent updates.
+    target->GetScale(&po.m_WorldScale, FALSE);
+    // Unit rotation matrices have float axis-length error. Do not turn those
+    // few rounding bits into a persistent visual scale on an unscaled body.
+    for (int axis = 0; axis < 3; ++axis)
+        if (fabsf(po.m_WorldScale[axis] - 1.0f) <= 2.0f * FLT_EPSILON)
+            po.m_WorldScale[axis] = 1.0f;
     m_PhysicsObjects.Insert(target->GetID(), po);
 
     return CK_OK;
+}
+
+IVP_Polygon *CKIpionManager::CreatePhysicsMultiBall(CKSTRING name, float mass, int ballCount,
+                                                    VxVector *ballPositions, float *ballRadii,
+                                                    IVP_Material *material, float linearSpeedDampening,
+                                                    float rotSpeedDampening, CK3dEntity *target,
+                                                    CKBOOL startFrozen, CKBOOL fixed, CKSTRING collisionGroup,
+                                                    CKBOOL enableCollision, VxVector *shiftMassCenter, VxVector *scale)
+{
+    if (ballCount <= 0 || !ballPositions || !ballRadii)
+        return NULL;
+
+    IVP_SurfaceBuilder_Ledge_Soup builder;
+    int ledgeCount = 0;
+    for (int i = 0; i < ballCount; ++i)
+    {
+        ledgeCount += AddBallSurface(&builder, ballPositions[i], ballRadii[i], scale);
+    }
+
+    if (ledgeCount == 0)
+        return NULL;
+
+    IVP_Compact_Surface *compactSurface = builder.compile();
+    if (!compactSurface)
+        return NULL;
+
+    IVP_SurfaceManager_Polygon *surman = new IVP_SurfaceManager_Polygon(compactSurface);
+    if (!surman)
+    {
+        ivp_free_aligned(compactSurface);
+        return NULL;
+    }
+
+    IVP_Polygon *polygon = CreatePhysicsPolygon(name, mass, material, linearSpeedDampening, rotSpeedDampening, target,
+                                                startFrozen, fixed, collisionGroup, enableCollision, surman,
+                                                shiftMassCenter);
+    if (!polygon)
+    {
+        delete surman;
+        ivp_free_aligned(compactSurface);
+        return NULL;
+    }
+
+    OwnPrivateCollisionSurface(target, surman, compactSurface);
+    return polygon;
 }
 
 IVP_Ball *CKIpionManager::CreatePhysicsBall(CKSTRING name, float mass, float ballRadius, IVP_Material *material,
@@ -380,10 +674,21 @@ IVP_Polygon *CKIpionManager::CreatePhysicsPolygon(CKSTRING name, float mass, IVP
     return polygon;
 }
 
+#if PHYSICS_RT_STABLE_ENTITY_ORDER
+static IVP_BOOL EntityIdentityLess(const void *a, const void *b)
+{
+    CK3dEntity *firstEntity = static_cast<CK3dEntity *>(const_cast<void *>(a));
+    CK3dEntity *secondEntity = static_cast<CK3dEntity *>(const_cast<void *>(b));
+    const CK_ID first = firstEntity ? firstEntity->GetID() : 0;
+    const CK_ID second = secondEntity ? secondEntity->GetID() : 0;
+    return first < second ? IVP_TRUE : IVP_FALSE;
+}
+#endif
+
 void CKIpionManager::CreateEnvironment()
 {
-    if (m_Environment)
-        return;
+	if (m_Environment)
+		return;
 
     IVP_Application_Environment appEnv;
     appEnv.material_manager = new IVP_Material_Manager(IVP_TRUE);
@@ -400,12 +705,20 @@ void CKIpionManager::CreateEnvironment()
 
     IVP_Environment_Manager *envManager = IVP_Environment_Manager::get_environment_manager();
     m_Environment = envManager->create_environment(&appEnv, "NeMo", 0x7EFAD621);
+#if PHYSICS_RT_STABLE_ENTITY_ORDER
+    // The native object allocator does not preserve the original relationship
+    // between object identity and address. Sphere contacts must use identity.
+    m_Environment->set_client_data_compare(EntityIdentityLess);
+#endif
 
     IVP_U_Point gravity = IVP_U_Point(0.0, -9.81, 0.0);
     m_Environment->set_gravity(&gravity);
 
     m_PreSimulateCallbacks = new PhysicsCallbackContainer(this);
     m_PostSimulateCallbacks = new PhysicsCallbackContainer(this);
+
+    m_CollisionListener = new PhysicsCollisionListener(this);
+    m_Environment->add_listener_collision_global(m_CollisionListener);
 
     m_ObjectListener = new PhysicsObjectListener(this);
     m_Environment->add_listener_object_global(m_ObjectListener);
@@ -415,8 +728,11 @@ void CKIpionManager::CreateEnvironment()
     SetupCollisionDetectID();
 }
 
-void CKIpionManager::DestroyEnvironment()
+void CKIpionManager::DestroyEnvironment(CKBOOL resetBehaviorHandles)
 {
+    if (resetBehaviorHandles && m_Environment)
+        ResetPhysicsBehaviorHandles();
+
     m_CollisionFilterExclusivePair = NULL;
 
     if (m_PreSimulateCallbacks)
@@ -433,10 +749,29 @@ void CKIpionManager::DestroyEnvironment()
 
     if (m_ObjectListener)
     {
-        m_Environment->remove_listener_object_global(m_ObjectListener);
+        if (m_Environment)
+            m_Environment->remove_listener_object_global(m_ObjectListener);
 
         delete m_ObjectListener;
         m_ObjectListener = NULL;
+    }
+
+    if (m_CollisionListener)
+    {
+        if (m_Environment)
+            m_Environment->remove_listener_collision_global(m_CollisionListener);
+
+        delete m_CollisionListener;
+        m_CollisionListener = NULL;
+    }
+
+    // Release per-object contact state while the contact manager is still valid.
+    m_PhysicsObjects.Clear();
+
+    if (m_ContactManager)
+    {
+        delete m_ContactManager;
+        m_ContactManager = NULL;
     }
 
     for (int i = m_Entities.len() - 1; i >= 0; --i)
@@ -446,28 +781,34 @@ void CKIpionManager::DestroyEnvironment()
     }
     m_Entities.clear();
 
-    for (int i = m_Materials.len() - 1; i >= 0; --i)
-    {
-        IVP_Material *material = m_Materials.element_at(i);
-        delete material;
-    }
-    m_Materials.clear();
-
     if (m_Environment)
     {
         delete m_Environment;
         m_Environment = NULL;
     }
+
+    DeletePrivateCollisionSurfaces();
+
+    m_MovableObjects.clear();
+
+    DeleteMaterials();
+
+    ClearLiquidSurfaces();
 }
 
 void CKIpionManager::Simulate(float deltaTime)
 {
+    if (ProcessPendingReset())
+        return;
+
     SetDeltaTime(deltaTime);
 
     if (m_Environment)
     {
         if (m_PreSimulateCallbacks->m_HasCallbacks)
             m_PreSimulateCallbacks->Process();
+        if (ProcessPendingReset())
+            return;
 
         m_Environment->simulate_dtime(m_PhysicsDeltaTime);
 
@@ -475,6 +816,8 @@ void CKIpionManager::Simulate(float deltaTime)
 
         if (m_PostSimulateCallbacks->m_HasCallbacks)
             m_PostSimulateCallbacks->Process();
+        if (ProcessPendingReset())
+            return;
 
         const int len = m_MovableObjects.len();
         for (int i = len - 1; i >= 0; --i)
@@ -487,8 +830,10 @@ void CKIpionManager::Simulate(float deltaTime)
 
 void CKIpionManager::ResetSimulationClock()
 {
-    m_Environment->get_time_manager()->env_set_current_time(m_Environment, IVP_Time(0));
+    if (!m_Environment)
+        return;
     m_Environment->reset_time();
+    m_Environment->get_time_manager()->env_set_current_time(m_Environment, IVP_Time(0));
 }
 
 IVP_Time CKIpionManager::GetSimulationTime() const
@@ -496,35 +841,33 @@ IVP_Time CKIpionManager::GetSimulationTime() const
     return m_Environment->get_current_time();
 }
 
-float CKIpionManager::GetSimulationTimeStep() const
+double CKIpionManager::GetSimulationTimeStep() const
 {
     return m_Environment->get_delta_PSI_time();
 }
 
-void CKIpionManager::SetSimulationTimeStep(float step)
+void CKIpionManager::SetSimulationTimeStep(double step)
 {
     m_Environment->set_delta_PSI_time(step);
 }
 
-float CKIpionManager::GetDeltaTime() const
-{
-    return m_DeltaTime;
-}
-
 void CKIpionManager::SetDeltaTime(float delta)
 {
-    double smoothedDelta = (m_DeltaTime * 3.0 + delta) * 0.25;
-    m_DeltaTime = (float)smoothedDelta;
-    m_PhysicsDeltaTime = (float)(smoothedDelta * m_PhysicsTimeFactor);
-}
-
-float CKIpionManager::GetTimeFactor() const
-{
-    return m_PhysicsTimeFactor;
+    VxScalarContext arithmetic;
+    VxScalarInitContext(arithmetic);
+    const VxScalar previous = VxScalarMultiply(arithmetic, VxScalarLoad(arithmetic, m_DeltaTime),
+                                               VxScalarLoad(arithmetic, 3));
+    const VxScalar smoothed = VxScalarMultiply(arithmetic,
+        VxScalarAdd(arithmetic, previous, VxScalarLoad(arithmetic, delta)), VxScalarLoad(arithmetic, 0.25f));
+    m_DeltaTime = VxScalarStore(arithmetic, smoothed);
+    m_PhysicsDeltaTime = VxScalarStore(arithmetic,
+        VxScalarMultiply(arithmetic, smoothed, VxScalarLoad(arithmetic, m_PhysicsTimeFactor)));
 }
 
 void CKIpionManager::SetTimeFactor(float factor)
 {
+    if (factor < 0.0f)
+        factor = 0.0f;
     m_PhysicsTimeFactor = factor * 0.001f;
 }
 
@@ -542,28 +885,122 @@ void CKIpionManager::SetGravity(const VxVector &gravity)
 
 IVP_SurfaceManager *CKIpionManager::GetCollisionSurface(const char *name) const
 {
-    if (!name)
+    if (!name || !m_CollisionSurfaces)
         return NULL;
 
     return (IVP_SurfaceManager *)m_CollisionSurfaces->find(name);
 }
 
-void CKIpionManager::AddCollisionSurface(const char *name, IVP_SurfaceManager *collisionSurface)
+void CKIpionManager::OwnCollisionSurface(IVP_SurfaceManager *collisionSurface, IVP_Compact_Surface *compactSurface)
 {
+    if (!collisionSurface)
+        return;
+
+    m_CollisionSurfaceOwners.add(new PhysicsCollisionSurface(collisionSurface, compactSurface));
+}
+
+void CKIpionManager::OwnPrivateCollisionSurface(CK3dEntity *owner, IVP_SurfaceManager *collisionSurface,
+                                                IVP_Compact_Surface *compactSurface)
+{
+    if (!owner || !collisionSurface)
+        return;
+
+    m_PrivateCollisionSurfaceOwners.add(
+        new PhysicsPrivateCollisionSurface(owner->GetID(), collisionSurface, compactSurface));
+}
+
+void CKIpionManager::AddCollisionSurface(const char *name, IVP_SurfaceManager *collisionSurface,
+                                         IVP_Compact_Surface *compactSurface)
+{
+    if (!name || !collisionSurface)
+        return;
+
+    if (!m_CollisionSurfaces)
+        m_CollisionSurfaces = new IVP_U_String_Hash(64);
+
     if (name)
+    {
         m_CollisionSurfaces->add(name, collisionSurface);
+        OwnCollisionSurface(collisionSurface, compactSurface);
+    }
 }
 
 void CKIpionManager::DeleteCollisionSurfaces()
 {
+    for (int i = m_CollisionSurfaceOwners.len() - 1; i >= 0; --i)
+    {
+        PhysicsCollisionSurface *surface = m_CollisionSurfaceOwners.element_at(i);
+        m_CollisionSurfaceOwners.remove_at(i);
+        DeleteCollisionSurfaceOwner(surface);
+    }
+
     delete m_CollisionSurfaces;
     m_CollisionSurfaces = NULL;
+}
+
+void CKIpionManager::DeletePrivateCollisionSurface(CK_ID owner)
+{
+    for (int i = m_PrivateCollisionSurfaceOwners.len() - 1; i >= 0; --i)
+    {
+        PhysicsPrivateCollisionSurface *surface = m_PrivateCollisionSurfaceOwners.element_at(i);
+        if (surface && surface->m_Owner == owner)
+        {
+            m_PrivateCollisionSurfaceOwners.remove_at(i);
+            DeleteCollisionSurfaceOwner(surface);
+        }
+    }
+}
+
+void CKIpionManager::DeletePrivateCollisionSurfaces()
+{
+    for (int i = m_PrivateCollisionSurfaceOwners.len() - 1; i >= 0; --i)
+    {
+        PhysicsPrivateCollisionSurface *surface = m_PrivateCollisionSurfaceOwners.element_at(i);
+        m_PrivateCollisionSurfaceOwners.remove_at(i);
+        DeleteCollisionSurfaceOwner(surface);
+    }
 }
 
 void CKIpionManager::ClearCollisionSurfaces()
 {
     DeleteCollisionSurfaces();
     m_CollisionSurfaces = new IVP_U_String_Hash(64);
+}
+
+void CKIpionManager::OwnMaterial(CK3dEntity *owner, IVP_Material *material)
+{
+    if (!owner || !material)
+        return;
+
+    m_MaterialOwners.add(new PhysicsMaterialOwner(owner->GetID(), material));
+}
+
+void CKIpionManager::DeleteMaterial(CK_ID owner)
+{
+    for (int i = m_MaterialOwners.len() - 1; i >= 0; --i)
+    {
+        PhysicsMaterialOwner *owned = m_MaterialOwners.element_at(i);
+        if (owned && owned->m_Owner == owner)
+        {
+            m_MaterialOwners.remove_at(i);
+            delete owned->m_Material;
+            delete owned;
+        }
+    }
+}
+
+void CKIpionManager::DeleteMaterials()
+{
+    for (int i = m_MaterialOwners.len() - 1; i >= 0; --i)
+    {
+        PhysicsMaterialOwner *owned = m_MaterialOwners.element_at(i);
+        m_MaterialOwners.remove_at(i);
+        if (owned)
+        {
+            delete owned->m_Material;
+            delete owned;
+        }
+    }
 }
 
 void CKIpionManager::ClearLiquidSurfaces()
@@ -595,7 +1032,7 @@ void CKIpionManager::SetupCollisionDetectID()
         {
             int type = obj->GetAttributeType(i);
             CKSTRING typeName = am->GetAttributeNameByType(type);
-            if (strcmp(typeName, "Coll Detection ID") == 0 && obj->GetAttributeParameter(type) != NULL)
+            if (typeName && strcmp(typeName, "Coll Detection ID") == 0 && obj->GetAttributeParameter(type) != NULL)
             {
                 m_CollDetectionIDAttribType = type;
                 found = true;
@@ -619,11 +1056,13 @@ int CKIpionManager::GetCollisionDetectID(CK3dEntity *entity) const
 
 void CKIpionManager::ResetProfiler()
 {
+    m_HasPhysicsTime = 0.0f;
+    m_DePhysicalizeTime = 0.0f;
+    field_FC = 0.0f;
+    field_104 = 0.0f;
     m_HasPhysicsCalls = 0;
     m_PhysicalizeCalls = 0;
     m_DePhysicalizeCalls = 0;
-    memset(&m_HasPhysicsTime, 0, sizeof(LARGE_INTEGER));
-    memset(&m_DePhysicalizeTime, 0, sizeof(LARGE_INTEGER));
 }
 
 void CKIpionManager::FillTemplateInfo(IVP_Template_Real_Object *templ, IVP_U_Point *position, IVP_U_Quat *quaternion,
@@ -636,6 +1075,9 @@ void CKIpionManager::FillTemplateInfo(IVP_Template_Real_Object *templ, IVP_U_Poi
     templ->material = material;
     templ->physical_unmoveable = fixed ? IVP_TRUE : IVP_FALSE;
     templ->set_name(name);
+#if PHYSICS_RT_STABLE_ENTITY_ORDER
+    templ->client_data = target;
+#endif
     templ->rot_inertia_is_factor = IVP_TRUE;
     templ->rot_speed_damp_factor.set(rotSpeedDampening, rotSpeedDampening, rotSpeedDampening);
     templ->speed_damp_factor = linearSpeedDampening;
@@ -701,11 +1143,15 @@ int CKIpionManager::AddConvexSurface(IVP_SurfaceBuilder_Ledge_Soup *builder, CKM
 
     IVP_U_Vector<IVP_U_Point> points(count);
     IVP_U_Point *pts = new IVP_U_Point[count];
+    VxScalarContext arithmetic;
+    VxScalarInitContext(arithmetic);
     for (int p = 0; p < count; ++p)
     {
         const VxVector *vertex = vertices[p];
-        pts[p].set(IVP_DOUBLE(vertex->x) * s.x, IVP_DOUBLE(vertex->y) * s.y,
-                   IVP_DOUBLE(vertex->z) * s.z);
+        for (int axis = 0; axis < 3; ++axis)
+            pts[p].k[axis] = VxScalarStoreDouble(arithmetic,
+                VxScalarMultiply(arithmetic, VxScalarLoad(arithmetic, (*vertex)[axis]),
+                                   VxScalarLoad(arithmetic, s[axis])));
 
         points.add(&pts[p]);
     }
@@ -759,12 +1205,67 @@ void CKIpionManager::AddConcaveSurface(IVP_SurfaceBuilder_Ledge_Soup *builder, C
     }
 }
 
+int CKIpionManager::AddBallSurface(IVP_SurfaceBuilder_Ledge_Soup *builder, const VxVector &center,
+                                   float radius, VxVector *scale)
+{
+    if (!builder || radius <= 0.0f)
+        return 0;
+
+    static const float invSqrt2 = 0.707106781f;
+    static const float invSqrt3 = 0.577350269f;
+    static const float directions[][3] = {
+        {1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f},
+        {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f},
+        {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f},
+        {invSqrt2, invSqrt2, 0.0f}, {-invSqrt2, invSqrt2, 0.0f},
+        {invSqrt2, -invSqrt2, 0.0f}, {-invSqrt2, -invSqrt2, 0.0f},
+        {invSqrt2, 0.0f, invSqrt2}, {-invSqrt2, 0.0f, invSqrt2},
+        {invSqrt2, 0.0f, -invSqrt2}, {-invSqrt2, 0.0f, -invSqrt2},
+        {0.0f, invSqrt2, invSqrt2}, {0.0f, -invSqrt2, invSqrt2},
+        {0.0f, invSqrt2, -invSqrt2}, {0.0f, -invSqrt2, -invSqrt2},
+        {invSqrt3, invSqrt3, invSqrt3}, {-invSqrt3, invSqrt3, invSqrt3},
+        {invSqrt3, -invSqrt3, invSqrt3}, {invSqrt3, invSqrt3, -invSqrt3},
+        {-invSqrt3, -invSqrt3, invSqrt3}, {-invSqrt3, invSqrt3, -invSqrt3},
+        {invSqrt3, -invSqrt3, -invSqrt3}, {-invSqrt3, -invSqrt3, -invSqrt3}};
+
+    VxVector s = (scale) ? *scale : VxVector(1.0f, 1.0f, 1.0f);
+
+    IVP_U_Vector<IVP_U_Point> points(sizeof(directions) / sizeof(directions[0]));
+    IVP_U_Point pts[sizeof(directions) / sizeof(directions[0])];
+    for (int i = 0; i < (int)(sizeof(directions) / sizeof(directions[0])); ++i)
+    {
+        VxVector p(center.x + directions[i][0] * radius,
+                   center.y + directions[i][1] * radius,
+                   center.z + directions[i][2] * radius);
+        VxVector t = p * s;
+        pts[i].set(t.x, t.y, t.z);
+        points.add(&pts[i]);
+    }
+
+    IVP_Compact_Ledge *ledge = IVP_SurfaceBuilder_Pointsoup::convert_pointsoup_to_compact_ledge(&points);
+    if (!ledge)
+        return 0;
+
+    builder->insert_ledge(ledge);
+    return 1;
+}
+
 void CKIpionManager::UpdateObjectWorldMatrix(IVP_Real_Object *obj)
 {
     if (!obj)
         return;
 
     CK3dEntity *ent = (CK3dEntity *)obj->client_data;
+    if (!ent)
+        return;
+
+    VxVector scale(1.0f, 1.0f, 1.0f);
+    CKIpionManager *manager = GetManager(ent->GetCKContext());
+    PhysicsObject *physicsObject = manager ? manager->GetPhysicsObject(ent) : NULL;
+    if (physicsObject && physicsObject->m_RealObject == obj)
+        scale = physicsObject->m_WorldScale;
+    else
+        ent->GetScale(&scale, FALSE);
 
     IVP_U_Matrix mat;
     obj->get_m_world_f_object_AT(&mat);
@@ -775,6 +1276,15 @@ void CKIpionManager::UpdateObjectWorldMatrix(IVP_Real_Object *obj)
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
             m[j][i] = (float)mat.get_elem(i, j);
+    m[0][0] *= scale.x;
+    m[0][1] *= scale.x;
+    m[0][2] *= scale.x;
+    m[1][0] *= scale.y;
+    m[1][1] *= scale.y;
+    m[1][2] *= scale.y;
+    m[2][0] *= scale.z;
+    m[2][1] *= scale.z;
+    m[2][2] *= scale.z;
     m[0][3] = 0.0f;
     m[1][3] = 0.0f;
     m[2][3] = 0.0f;

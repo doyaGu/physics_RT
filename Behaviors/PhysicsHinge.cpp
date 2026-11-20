@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -26,6 +26,7 @@ CKObjectDeclaration *FillBehaviorPhysicsHingeDecl()
     od->SetVersion(0x00010001);
     od->SetCreationFunction(CreatePhysicsHingeProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -72,7 +73,9 @@ public:
 
     virtual int Execute()
     {
-        CKBehavior *beh = m_Behavior;
+        CKBehavior *beh = GetBehavior();
+        if (!beh)
+            return 1;
 
         CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
         if (!ent)
@@ -83,6 +86,8 @@ public:
             return 1;
 
         CK3dEntity *referential = (CK3dEntity *)beh->GetInputParameterObject(REFERENTIAL);
+        if (!referential)
+            return 1;
 
         CKBOOL limitations = FALSE;
         beh->GetInputParameterValue(LIMITATIONS, &limitations);
@@ -109,14 +114,13 @@ public:
 
         VxVector dir;
         VxVector pos;
-        if (referential)
-        {
-            referential->GetOrientation(&dir, &pos);
-            referential->GetPosition(&pos);
-        }
+        referential->GetOrientation(&dir, &pos);
+        referential->GetPosition(&pos);
 
         IVP_U_Point anchor(pos.x, pos.y, pos.z);
         IVP_U_Point axis(dir.x, dir.y, dir.z);
+        if (axis.quad_length() <= 0.0001f)
+            return 1;
 
         tmpl.set_hinge_ws(objR, &anchor, &axis, objA);
 
@@ -128,7 +132,7 @@ public:
         }
 
         IVP_Constraint *constraint = m_IpionManager->CreateConstraint(&tmpl);
-        m_Behavior->SetLocalParameterValue(0, &constraint);
+        beh->SetLocalParameterValue(0, &constraint);
 
         return 1;
     }
@@ -138,6 +142,10 @@ int PhysicsHinge(const CKBehaviorContext &behcontext)
 {
     CKBehavior *beh = behcontext.Behavior;
     CKContext *context = behcontext.Context;
+
+    CKIpionManager *callbackManager = CKIpionManager::GetManager(context);
+    if (callbackManager && (beh->IsInputActive(0) || beh->IsInputActive(1)))
+        callbackManager->ClearBehaviorCallbacks(beh->GetID());
 
     IVP_Constraint *constraint = NULL;
     beh->GetLocalParameterValue(0, &constraint);
@@ -156,6 +164,8 @@ int PhysicsHinge(const CKBehaviorContext &behcontext)
             return CKBR_OWNERERROR;
 
         CKIpionManager *man = CKIpionManager::GetManager(context);
+        if (!man || !man->GetEnvironment() || !man->m_PreSimulateCallbacks)
+            return CKBR_GENERICERROR;
 
         PhysicsHingeCallback *cb = new PhysicsHingeCallback(man, beh);
         man->m_PreSimulateCallbacks->Process(cb);
@@ -181,11 +191,20 @@ int PhysicsHinge(const CKBehaviorContext &behcontext)
 
 CKERROR PhysicsHingeCallBack(const CKBehaviorContext &behcontext)
 {
-    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET)
+    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDELETE ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDETACH)
     {
         CKBehavior *beh = behcontext.Behavior;
-        void *handle = NULL;
-        beh->SetLocalParameterValue(0, &handle);
+        IVP_Constraint *constraint = NULL;
+        beh->GetLocalParameterValue(0, &constraint);
+
+        CKIpionManager *man = CKIpionManager::GetManager(behcontext.Context);
+        if (constraint && man && man->GetEnvironment())
+            delete constraint;
+
+        constraint = NULL;
+        beh->SetLocalParameterValue(0, &constraint);
     }
 
     return CKBR_OK;

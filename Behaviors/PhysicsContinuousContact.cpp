@@ -5,7 +5,7 @@
 //
 /////////////////////////////////////////////////////
 /////////////////////////////////////////////////////
-#include "CKAll.h"
+#include "PhysicsSDK.h"
 
 #include "CKIpionManager.h"
 
@@ -26,6 +26,7 @@ CKObjectDeclaration *FillBehaviorPhysicsContinuousContactDecl()
     od->SetVersion(0x00010001);
     od->SetCreationFunction(CreatePhysicsContinuousContactProto);
     od->SetCompatibleClassId(CKCID_3DENTITY);
+    od->NeedManager(TT_PHYSICS_MANAGER_GUID);
     return od;
 }
 
@@ -57,7 +58,7 @@ CKERROR CreatePhysicsContinuousContactProto(CKBehaviorPrototype **pproto)
     proto->SetFlags(CK_BEHAVIORPROTOTYPE_NORMAL);
     proto->SetFunction(PhysicsContinuousContact);
 
-    proto->SetBehaviorFlags((CK_BEHAVIOR_FLAGS)(CKBEHAVIOR_TARGETABLE | CKBEHAVIOR_INTERNALLYCREATEDINPUTPARAMS));
+    proto->SetBehaviorFlags((CK_BEHAVIOR_FLAGS)(CKBEHAVIOR_TARGETABLE | CKBEHAVIOR_INTERNALLYCREATEDOUTPUTS));
     proto->SetBehaviorCallbackFct(PhysicsContinuousContactCallBack);
 
     *pproto = proto;
@@ -104,12 +105,12 @@ public:
             obj = situation->objects[1];
 
         CK3dEntity *ent = (CK3dEntity *)obj->client_data;
-
-        int contactID = m_IpionManager->m_ContactManager->GetContactID(ent);
-        if (contactID == -1)
+        if (!ent)
             return;
 
-        int index = contactID - 1;
+        int contactID = m_IpionManager->m_ContactManager->GetContactID(ent);
+        if (contactID <= 0)
+            return;
 
         ent = (CK3dEntity *)m_RealObject->client_data;
         PhysicsObject *po = m_IpionManager->GetPhysicsObject(ent, FALSE);
@@ -118,6 +119,10 @@ public:
 
         PhysicsContactData *data = po->m_ContactData;
         if (!data)
+            return;
+
+        int index = contactID - 1;
+        if (index < 0 || index >= data->m_GroupOutputCount)
             return;
 
         PhysicsContactData::GroupOutput &output = data->m_GroupOutputs[index];
@@ -138,7 +143,10 @@ public:
                 {
                     contactManager->RemoveRecord(i);
                     data->m_GroupOutputs[index].active = TRUE;
-                    data->m_Behavior->ActivateOutput(2 * index, TRUE);
+                    const int outputIndex = 2 * index;
+                    CKBehavior *beh = data->GetBehavior();
+                    if (beh && outputIndex < beh->GetOutputCount())
+                        beh->ActivateOutput(outputIndex, TRUE);
                     activated = true;
                 }
             }
@@ -163,12 +171,12 @@ public:
             obj = situation->objects[1];
 
         CK3dEntity *ent = (CK3dEntity *)obj->client_data;
-
-        int contactID = m_IpionManager->m_ContactManager->GetContactID(ent);
-        if (contactID == -1)
+        if (!ent)
             return;
 
-        int index = contactID - 1;
+        int contactID = m_IpionManager->m_ContactManager->GetContactID(ent);
+        if (contactID <= 0)
+            return;
 
         ent = (CK3dEntity *)m_RealObject->client_data;
         PhysicsObject *po = m_IpionManager->GetPhysicsObject(ent, FALSE);
@@ -177,6 +185,10 @@ public:
 
         PhysicsContactData *data = po->m_ContactData;
         if (!data)
+            return;
+
+        int index = contactID - 1;
+        if (index < 0 || index >= data->m_GroupOutputCount)
             return;
 
         PhysicsContactData::GroupOutput &output = data->m_GroupOutputs[index];
@@ -193,6 +205,33 @@ private:
     CKIpionManager *m_IpionManager;
 };
 
+static void ClearPhysicsContactData(CKBehavior *beh, CKIpionManager *man, PhysicsContactData *data)
+{
+    if (!beh || !data)
+        return;
+
+    if (man && man->GetEnvironment())
+    {
+        CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
+        if (ent)
+        {
+            PhysicsObject *po = man->GetPhysicsObject(ent, FALSE);
+            if (po && po->m_ContactData == data)
+                po->m_ContactData = NULL;
+        }
+    }
+    else
+    {
+        data->m_Listener = NULL;
+        data->m_Manager = NULL;
+    }
+
+    delete data;
+
+    PhysicsContactData *empty = NULL;
+    beh->SetLocalParameterValue(1, &empty);
+}
+
 class PhysicsContinuousContactCallback : public PhysicsCallback
 {
 public:
@@ -200,7 +239,9 @@ public:
 
     virtual int Execute()
     {
-        CKBehavior *beh = m_Behavior;
+        CKBehavior *beh = GetBehavior();
+        if (!beh)
+            return 1;
 
         CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
         if (!ent)
@@ -212,8 +253,13 @@ public:
         float timeDelayEnd = 0.1f;
         beh->GetInputParameterValue(TIME_DELAY_END, &timeDelayEnd);
 
-        int numberGroupOutput;
+        int numberGroupOutput = 0;
         beh->GetLocalParameterValue(0, &numberGroupOutput);
+        if (numberGroupOutput < 0)
+            numberGroupOutput = 0;
+        const int maxGroupOutput = beh->GetOutputCount() / 2;
+        if (numberGroupOutput > maxGroupOutput)
+            numberGroupOutput = maxGroupOutput;
 
         PhysicsObject *po = m_IpionManager->GetPhysicsObject(ent, FALSE);
         if (!po)
@@ -224,8 +270,8 @@ public:
         if (po->m_ContactData)
             return 1;
 
-        PhysicsContactData *data = new PhysicsContactData(timeDelayStart, timeDelayEnd,
-                                                          m_IpionManager->GetContactManager(), beh);
+        PhysicsContactData *data = new PhysicsContactData(timeDelayStart, timeDelayEnd, numberGroupOutput,
+                                                          m_IpionManager->GetContactManager(), beh, po);
         po->m_ContactData = data;
 
         PhysicsContactListener *listener = new PhysicsContactListener(obj, m_IpionManager);
@@ -241,6 +287,10 @@ int PhysicsContinuousContact(const CKBehaviorContext &behcontext)
     CKBehavior *beh = behcontext.Behavior;
     CKContext *context = behcontext.Context;
 
+    CKIpionManager *callbackManager = CKIpionManager::GetManager(context);
+    if (callbackManager && (beh->IsInputActive(0) || beh->IsInputActive(1)))
+        callbackManager->ClearBehaviorCallbacks(beh->GetID());
+
     CKIpionManager *man = CKIpionManager::GetManager(context);
 
     if (beh->IsInputActive(0))
@@ -252,6 +302,9 @@ int PhysicsContinuousContact(const CKBehaviorContext &behcontext)
             CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
             if (!ent)
                 return CKBR_OWNERERROR;
+
+            if (!man || !man->GetEnvironment() || !man->m_PreSimulateCallbacks)
+                return CKBR_GENERICERROR;
 
             PhysicsContinuousContactCallback *cb = new PhysicsContinuousContactCallback(man, beh);
             man->m_PreSimulateCallbacks->Process(cb);
@@ -266,18 +319,7 @@ int PhysicsContinuousContact(const CKBehaviorContext &behcontext)
         beh->GetLocalParameterValue(1, &data);
         if (data)
         {
-            CK3dEntity *ent = (CK3dEntity *)beh->GetTarget();
-            if (ent)
-            {
-                PhysicsObject *po = man->GetPhysicsObject(ent, FALSE);
-                if (po)
-                {
-                    delete data->m_Listener;
-                    po->m_ContactData = NULL;
-                    data->m_Manager->RemoveRecord(po);
-                    delete data;
-                }
-            }
+            ClearPhysicsContactData(beh, man, data);
         }
 
         beh->ActivateInput(1, FALSE);
@@ -291,11 +333,33 @@ CKERROR PhysicsContinuousContactCallBack(const CKBehaviorContext &behcontext)
 {
     CKBehavior *beh = behcontext.Behavior;
 
-    if (!beh->GetOwner())
-        return CKBR_OWNERERROR;
+
+    if (behcontext.CallbackMessage == CKM_BEHAVIORRESET ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDELETE ||
+        behcontext.CallbackMessage == CKM_BEHAVIORDETACH)
+    {
+        PhysicsContactData *data = NULL;
+        beh->GetLocalParameterValue(1, &data);
+        if (data)
+        {
+            CKIpionManager *man = CKIpionManager::GetManager(behcontext.Context);
+            ClearPhysicsContactData(beh, man, data);
+        }
+
+        void *handle = NULL;
+        beh->SetLocalParameterValue(1, &handle);
+        return CKBR_OK;
+    }
 
     if (behcontext.CallbackMessage == CKM_BEHAVIORSETTINGSEDITED)
     {
+        PhysicsContactData *data = NULL;
+        beh->GetLocalParameterValue(1, &data);
+        CKIpionManager *man = CKIpionManager::GetManager(behcontext.Context);
+        if (data)
+            ClearPhysicsContactData(beh, man, data);
+        if (man)
+            man->ClearBehaviorCallbacks(beh->GetID());
         int numberGroupOutput;
         beh->GetLocalParameterValue(0, &numberGroupOutput);
 
@@ -305,9 +369,9 @@ CKERROR PhysicsContinuousContactCallBack(const CKBehaviorContext &behcontext)
         char buf[256];
         for (int i = 0; i < numberGroupOutput; ++i)
         {
-            snprintf(buf, sizeof(buf), "contact on %d", i);
+            snprintf(buf, sizeof(buf), "contact on %d", i + 1);
             beh->AddOutput(buf);
-            snprintf(buf, sizeof(buf), "contact off %d", i);
+            snprintf(buf, sizeof(buf), "contact off %d", i + 1);
             beh->AddOutput(buf);
         }
     }

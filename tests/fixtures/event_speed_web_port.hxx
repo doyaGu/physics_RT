@@ -1,3 +1,6 @@
+#ifndef PHYSICS_RT_FIXTURE_EVENT_SPEED_WEB_PORT_HXX
+#define PHYSICS_RT_FIXTURE_EVENT_SPEED_WEB_PORT_HXX
+
 // Numeric inputs from gzz2000/ivp web-port commit 2cfa763a7a5bbe80a4d20ab7f7fe144d808bb398.
 // Requalified here by executing the unmodified retail DLL instruction fragments.
 // Original physics_RT.dll instruction outputs; see event_speed_reference.md.
@@ -51,3 +54,5 @@ static const EventSpeedFixture eventSpeedFixtures[] = {
     {{0xbf55d264U, 0x3ea87f08U, 0xbee18d6cU, 0x422426b5U, 0x4264b998U, 0x42a2e218U, 0x42b252e1U, 0x3fab0ebdU, 0x419f225cU, 0x3e5ed623U, 0x3d95cc86U, 0x3f79298fU, 0xbeaaf7b3U, 0xbeeb217dU, 0xbf52babdU, 0x42783f80U, 0x41f8f424U}, {0xc03f757249354918ULL, 0x4046fe4f58b700faULL}},
     {{0xbf5002d9U, 0xbe31ed3dU, 0xbf0e7048U, 0x41ba1404U, 0xc2bae2b2U, 0x4220e71eU, 0x42afae0aU, 0x427fdfc4U, 0xc19c10eeU, 0x3f17699eU, 0x3f2a8745U, 0xbee8a3bfU, 0xbf319cc8U, 0x3e75e8f0U, 0x3f2dcfadU, 0x422b1f2bU, 0x423a89c2U}, {0xc0474b7136d77f80ULL, 0x4043e3f51742368dULL}},
 };
+
+#endif // PHYSICS_RT_FIXTURE_EVENT_SPEED_WEB_PORT_HXX
