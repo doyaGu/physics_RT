@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.25)
 project(PhysicsRetailValidation LANGUAGES C CXX)
 
 # The ordinary NeMo2 target imports the reconstructed CK2/VxMath ABI.

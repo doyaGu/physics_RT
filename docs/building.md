@@ -6,7 +6,7 @@ it explicitly even when reconfiguring an existing build directory.
 
 ## NeMo2 build
 
-Run from the NeMo2 root with SDL3 3.4.20 or later available to CMake. Enable the
+Run from the NeMo2 root with SDL3 3.4.22 or later available to CMake. Enable the
 physics tests explicitly and build their executable:
 
 ```bash
@@ -37,7 +37,7 @@ IVP and VxMath share the existing FPU control-word API across platforms.
 
 The focused validation project builds this module against the local CK2,
 VxMath and static RenderEngine without building a GPU rasterizer. It requires
-the NeMo2 component checkout and an SDL3 3.4.20+ package for the selected
+the NeMo2 component checkout and an SDL3 3.4.22+ package for the selected
 architecture. Run the commands below from the NeMo2 checkout.
 All builds must be out of source.
 
