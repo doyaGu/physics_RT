@@ -1,10 +1,11 @@
+#include "XText.h"
+#include "XTextStream.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
-#include <sstream>
 #include <stdexcept>
-#include <string>
+
 #if defined(_WIN32)
 #include <windows.h>
 #endif
@@ -39,13 +40,13 @@ static bool NearlyEqual(const VxVector &lhs, const VxVector &rhs, float epsilon 
            NearlyEqual(lhs.z, rhs.z, epsilon);
 }
 
-static std::string ReadSource(const char *relativePath)
+static XText ReadSource(const char *relativePath)
 {
-    std::ifstream file(std::string(CKBB_SOURCE_DIR) + "/" + relativePath, std::ios::binary);
+    std::ifstream file((XText(CKBB_SOURCE_DIR) + "/" + relativePath).CStr(), std::ios::binary);
     Check(static_cast<bool>(file), "Unable to read physics source file");
-    std::ostringstream contents;
+    XTextStream contents;
     contents << file.rdbuf();
-    return contents.str();
+    return contents.Text();
 }
 
 static void FillTriangle(RCKMesh &mesh)
@@ -248,15 +249,15 @@ static void PhysicsWorldMatrixUpdatesKeepWorldScaleStable()
 
 static void CollisionCacheReusesShapesBySurfaceName()
 {
-    const std::string managerSource = ReadSource("physics_RT/CKIpionManager.cpp");
-    const std::string behaviorSource = ReadSource("physics_RT/Behaviors/Physicalize.cpp");
+    const XText managerSource = ReadSource("physics_RT/CKIpionManager.cpp");
+    const XText behaviorSource = ReadSource("physics_RT/Behaviors/Physicalize.cpp");
 
-    Check(managerSource.find("BuildCollisionSurfaceKey") == std::string::npos,
+    Check(managerSource.Find("BuildCollisionSurfaceKey") == XText::NPos,
           "Collision cache keys must not be derived from mesh or transform state");
-    Check(managerSource.find("GetCollisionSurface(collisionSurface)") != std::string::npos,
+    Check(managerSource.Find("GetCollisionSurface(collisionSurface)") != XText::NPos,
           "Collision Surface must be used directly as the cache key");
-    Check(behaviorSource.find("recoveredShapeMesh") == std::string::npos &&
-              behaviorSource.find("currentMeshName") == std::string::npos,
+    Check(behaviorSource.Find("recoveredShapeMesh") == XText::NPos &&
+              behaviorSource.Find("currentMeshName") == XText::NPos,
           "Physicalize's runtime path must not infer collision geometry from the current render mesh");
 }
 
