@@ -36,6 +36,9 @@ set(PHYSICS_RT_SOURCES
         PhysicsSDK.h
         ${PHYSICS_RT_BEHAVIOR_SOURCES}
 )
+if (CK2_ENABLE_RUNTIME_SNAPSHOT)
+    list(APPEND PHYSICS_RT_SOURCES PhysicsSnapshot.cpp PhysicsSnapshot.h)
+endif ()
 if (PHYSICS_RT_ENABLE_DIAGNOSTICS)
     list(APPEND PHYSICS_RT_SOURCES
             Diagnostics/PhysicsCoreDiagnostics.cpp

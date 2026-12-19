@@ -1,4 +1,7 @@
 #include "CKIpionManager.h"
+#ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
+#include "PhysicsSnapshot.h"
+#endif
 
 #include "CKTimeManager.h"
 #include "CKMesh.h"
@@ -16,7 +19,7 @@
 
 #include <float.h>
 
-static bool IsPhysicsHandleBehavior(CKGUID guid)
+bool CKIpionManager::IsPhysicsHandleBehavior(CKGUID guid)
 {
     return guid == CKGUID(0x5e624f0a, 0x35160450) || // Set Physics Ball Joint
            guid == CKGUID(0x7435488d, 0x201d1188) || // PhysicsCollDetection
@@ -730,6 +733,9 @@ void CKIpionManager::CreateEnvironment()
 
 void CKIpionManager::DestroyEnvironment(CKBOOL resetBehaviorHandles)
 {
+#ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
+    EndPhysicsTimeline(this);
+#endif
     if (resetBehaviorHandles && m_Environment)
         ResetPhysicsBehaviorHandles();
 
@@ -810,7 +816,12 @@ void CKIpionManager::Simulate(float deltaTime)
         if (ProcessPendingReset())
             return;
 
-        m_Environment->simulate_dtime(m_PhysicsDeltaTime);
+#ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
+        if (m_Timeline)
+            AdvancePhysicsTimeline(this);
+        else
+#endif
+            m_Environment->simulate_dtime(m_PhysicsDeltaTime);
 
         m_ContactManager->Process(m_Environment->get_current_time());
 

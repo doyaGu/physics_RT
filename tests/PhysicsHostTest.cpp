@@ -597,6 +597,96 @@ static void HingeAxisNormalizationRounding()
     }
 }
 
+#ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
+#include "PhysicsSnapshot.h"
+#include "CKRuntimeSnapshot.h"
+
+struct PhysicalScene : HostFixture
+{
+    CK3dEntity *a, *b;
+    CKBehavior *spring, *contact;
+    CKSnapshotSection section;
+
+    PhysicalScene()
+    {
+        a = Entity("First");
+        b = Entity("Second");
+        VxVector offset(0, 0, 2);
+        b->SetPosition(&offset);
+        Ball(a);
+        Ball(b);
+        spring = Behavior(FillBehaviorSetPhysicsSpringDecl, a);
+        SetObject(spring, 0, b);
+        spring->GetInputParameter(3)->GetRealSource()->SetValue(&offset);
+        Check(Run(spring) == CKBR_OK, "attach spring");
+        contact = Behavior(FillBehaviorPhysicsContinuousContactDecl, a);
+        Check(Run(contact) == CKBR_ACTIVATENEXTFRAME, "attach listener");
+        manager->GetPhysicsObject(a)->m_RealObject->ensure_in_simulation_now();
+        Check(PhysicsRT_BeginSnapshot(manager, &section) != 0, "initialize physics checkpoint");
+    }
+
+    IVP_Core *Core() { return manager->GetPhysicsObject(a)->m_RealObject->get_core(); }
+};
+
+static void PhysicsSnapshotRoundTrip()
+{
+    XArray<CKBYTE> blob;
+    double position[3], clock;
+    float speed[3];
+    {
+        PhysicalScene live;
+        live.manager->SetTimeFactor(.9f);
+        for (int i = 0; i < 18; ++i)
+        {
+            if (i == 4) live.Core()->speed_change.set(0.25f, 0, 0);
+            live.manager->Simulate(15.f + (i % 3));
+        }
+        auto *obj = live.manager->GetPhysicsObject(live.a);
+        obj->m_ContactData->m_GroupOutputs[0].number = 1;
+        live.manager->GetContactManager()->AddRecord(obj, 0, live.manager->GetSimulationTime());
+        auto saved = CKRuntimeSnapshot::Capture(live.context, 7, blob, &live.section, 1);
+        if (saved) std::printf("capture status %d ", int(saved));
+        Check(saved == CK_SNAPSHOT_OK, "capture physics scene");
+        for (int i = 0; i < 12; ++i) live.manager->Simulate(16);
+        clock = live.manager->GetSimulationTime().get_time();
+        for (int i = 0; i < 3; ++i)
+        {
+            position[i] = live.Core()->pos_world_f_core_last_psi.k[i];
+            speed[i] = live.Core()->speed.k[i];
+        }
+    }
+    PhysicalScene fresh;
+    void *handle = nullptr;
+    fresh.spring->GetLocalParameterValue(0, &handle);
+    Check(handle != nullptr, "fresh spring bound");
+    auto result = CKRuntimeSnapshot::Restore(fresh.context, 7, blob.Begin(), blob.Size(), &fresh.section, 1);
+    if (result) std::printf("restore status %d ", int(result));
+    Check(result == CK_SNAPSHOT_OK, "restore physics scene");
+    Check(fresh.manager->GetContactManager()->GetRecordCount() == 1, "restore delayed contact");
+    int triggered = 0;
+    for (int i = 0; i < 12; ++i)
+    {
+        fresh.manager->Simulate(16);
+        if (fresh.contact->IsOutputActive(0)) ++triggered;
+        fresh.contact->ActivateOutput(0, FALSE);
+    }
+    Check(triggered == 1 && !fresh.manager->GetContactManager()->GetRecordCount(), "one delayed activation");
+    Check(fresh.manager->GetSimulationTime().get_time() == clock, "clock and smoothing history");
+    for (int i = 0; i < 3; ++i)
+    {
+        Check(fresh.Core()->pos_world_f_core_last_psi.k[i] == position[i], "continued position");
+        Check(fresh.Core()->speed.k[i] == speed[i], "continued speed");
+    }
+    void *restored = nullptr;
+    fresh.spring->GetLocalParameterValue(0, &restored);
+    Check(restored == handle, "retain reconstructed spring handle");
+    Check(fresh.Run(fresh.spring, 1) == CKBR_OK, "detach reconstructed spring");
+    fresh.spring->GetLocalParameterValue(0, &restored);
+    Check(!restored, "spring released");
+}
+
+#endif
+
 int RunPhysicsHostTests(int &total)
 {
     struct Test
@@ -605,6 +695,9 @@ int RunPhysicsHostTests(int &total)
         void (*run)();
     };
     const Test tests[] = {{"Timing and versioned state", TimingAndState},
+#ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
+                          {"Physics snapshot round trip", PhysicsSnapshotRoundTrip},
+#endif
                           {"Velocity and profiler isolation", VelocityAndProfiler},
                           {"Convex input precision", ConvexInputPrecision},
                           {"Matrix conversions", MatrixConversions},

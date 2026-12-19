@@ -120,6 +120,7 @@ public:
 
     virtual void Reset();
     void ResetPhysicsBehaviorHandles(CK3dEntity *entity = NULL, CKBOOL deleting = FALSE);
+    static bool IsPhysicsHandleBehavior(CKGUID guid);
     void ClearBehaviorCallbacks(CK_ID behaviorID);
     CKBOOL ProcessPendingReset();
 
@@ -255,6 +256,9 @@ public:
     float field_FC;
     float field_104;
     PhysicsObjectTable m_PhysicsObjects;
+#ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
+    struct PhysicsTimeline *m_Timeline = nullptr;
+#endif
 };
 
 #endif // PHYSICS_RT_IPIONMANAGER_H
