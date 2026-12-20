@@ -22,6 +22,7 @@ struct Step {
     int seed, check;
     CKDWORD result;
     int changes;
+    float gravity[3];
 };
 
 struct Change {
@@ -184,6 +185,8 @@ struct PhysicsTimeline {
             if (!ar.valid || !(step.delta >= 0 && step.delta <= 1) || !std::isfinite(step.smoothed) ||
                 !std::isfinite(step.factor) || step.changes < 0 || step.changes > bodies.Size() ||
                 step.changes > MaxChanges - cursor) return false;
+            for (float component : step.gravity)
+                if (!std::isfinite(component)) return false;
             for (int j = 0; j < step.changes; ++j, ++cursor) {
                 Change change = ar.Transfer(ar.out ? changes[cursor] : Change{});
                 if (!ar.valid || change.body < 0 || change.body >= bodies.Size()) return false;
@@ -199,6 +202,10 @@ struct PhysicsTimeline {
             if (apply) {
                 if (IVP_Environment_External_Clock::Read(manager->GetEnvironment()) != step.check) return false;
                 SeedScope local(step.seed);
+                VxVector gravity;
+                manager->GetGravity(gravity);
+                if (gravity.x != step.gravity[0] || gravity.y != step.gravity[1] || gravity.z != step.gravity[2])
+                    manager->SetGravity(VxVector(step.gravity[0], step.gravity[1], step.gravity[2]));
                 manager->GetEnvironment()->simulate_dtime(step.delta);
                 if (!Stable(manager) || Fingerprint(manager) != step.result) return false;
                 steps.PushBack(step);
@@ -226,8 +233,11 @@ void AdvancePhysicsTimeline(CKIpionManager *manager) {
     auto &timeline = *manager->m_Timeline;
     SeedScope local(timeline.seed);
     timeline.valid = timeline.Stable(manager) && timeline.steps.Size() < MaxSteps;
+    VxVector gravity;
+    manager->GetGravity(gravity);
     Step step = {manager->m_DeltaTime, manager->m_PhysicsDeltaTime, manager->m_PhysicsTimeFactor,
-                 timeline.seed, IVP_Environment_External_Clock::Read(manager->GetEnvironment()), 0, 0};
+                 timeline.seed, IVP_Environment_External_Clock::Read(manager->GetEnvironment()), 0, 0,
+                 {gravity.x, gravity.y, gravity.z}};
     for (int i = 0; timeline.valid && i < timeline.bodies.Size(); ++i) {
         auto *core = timeline.Body(manager, i)->m_RealObject->get_core();
         Change change = {};
@@ -297,7 +307,7 @@ extern "C" PHYSICS_RT_STATE_API int PHYSICS_RT_CALL PhysicsRT_BeginSnapshot(
     timeline->baseline = timeline->Fingerprint(manager);
     timeline->seed = ivp_srand_read();
     manager->m_Timeline = timeline;
-    *section = {TT_PHYSICS_MANAGER_GUID, 1, manager, Capture,
+    *section = {TT_PHYSICS_MANAGER_GUID, 2, manager, Capture,
         [](void *s, const CKBYTE *b, int n) { return Read(s, b, n, false); },
         [](void *s, const CKBYTE *b, int n) { return Read(s, b, n, true); }, OwnsHandle};
     return 1;

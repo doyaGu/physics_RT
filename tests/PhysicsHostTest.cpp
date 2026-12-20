@@ -639,6 +639,7 @@ static void PhysicsSnapshotRoundTrip()
         for (int i = 0; i < 18; ++i)
         {
             if (i == 4) live.Core()->speed_change.set(0.25f, 0, 0);
+            if (i == 7) live.manager->SetGravity(VxVector(0, -3.5f, 1));
             live.manager->Simulate(15.f + (i % 3));
         }
         auto *obj = live.manager->GetPhysicsObject(live.a);
@@ -662,6 +663,9 @@ static void PhysicsSnapshotRoundTrip()
     auto result = CKRuntimeSnapshot::Restore(fresh.context, 7, blob.Begin(), blob.Size(), &fresh.section, 1);
     if (result) std::printf("restore status %d ", int(result));
     Check(result == CK_SNAPSHOT_OK, "restore physics scene");
+    VxVector gravity;
+    fresh.manager->GetGravity(gravity);
+    Check(gravity.y == -3.5f && gravity.z == 1.f, "restore changed gravity");
     Check(fresh.manager->GetContactManager()->GetRecordCount() == 1, "restore delayed contact");
     int triggered = 0;
     for (int i = 0; i < 12; ++i)
