@@ -182,6 +182,31 @@ static void TimingAndState()
     Check(f.manager->GetSimulationTimeStep() == 1.0 / 77.0, "timestep must not narrow to float");
 }
 
+static void MovementCheckSeeds()
+{
+    const PhysicsRTStateApi *api = PhysicsRT_GetStateApi(1);
+    HostFixture first;
+    api->restore_baseline(first.manager, 0.001f, 10, 0);
+    Check(api->read_seed() == 0, "restore the exact saved seed");
+    api->set_seed(0);
+    Check(api->read_seed() == 1 && api->random() == 75 / 65536.0f, "initialize movement check seed");
+    {
+        HostFixture second;
+        api->restore_baseline(second.manager, 0.001f, 7, -123);
+        api->set_seed(42);
+        Check(api->read_seed() == 0 && api->random() == 0.0f, "no implicit choice between contexts");
+
+        float factor;
+        short movement;
+        int seed;
+        api->read_baseline(first.manager, &factor, &movement, &seed);
+        Check(seed == 75, "retain first environment's draw");
+        api->read_baseline(second.manager, &factor, &movement, &seed);
+        Check(seed == -123 && movement == 7, "restore second environment independently");
+    }
+    Check(api->read_seed() == 75, "resume single-context seed access");
+}
+
 static void VelocityAndProfiler()
 {
     HostFixture f;
@@ -633,6 +658,7 @@ static void PhysicsSnapshotRoundTrip()
     XArray<CKBYTE> blob;
     double position[3], clock;
     float speed[3];
+    int seed;
     {
         PhysicalScene live;
         live.manager->SetTimeFactor(.9f);
@@ -645,6 +671,9 @@ static void PhysicsSnapshotRoundTrip()
         auto *obj = live.manager->GetPhysicsObject(live.a);
         obj->m_ContactData->m_GroupOutputs[0].number = 1;
         live.manager->GetContactManager()->AddRecord(obj, 0, live.manager->GetSimulationTime());
+        // Include a draw between the last recorded step and capture.
+        PhysicsRT_GetStateApi(1)->random();
+        seed = live.manager->GetEnvironment()->get_movement_check_seed();
         auto saved = CKRuntimeSnapshot::Capture(live.context, 7, blob, &live.section, 1);
         if (saved) std::printf("capture status %d ", int(saved));
         Check(saved == CK_SNAPSHOT_OK, "capture physics scene");
@@ -663,6 +692,7 @@ static void PhysicsSnapshotRoundTrip()
     auto result = CKRuntimeSnapshot::Restore(fresh.context, 7, blob.Begin(), blob.Size(), &fresh.section, 1);
     if (result) std::printf("restore status %d ", int(result));
     Check(result == CK_SNAPSHOT_OK, "restore physics scene");
+    Check(fresh.manager->GetEnvironment()->get_movement_check_seed() == seed, "restore movement check seed");
     VxVector gravity;
     fresh.manager->GetGravity(gravity);
     Check(gravity.y == -3.5f && gravity.z == 1.f, "restore changed gravity");
@@ -702,6 +732,7 @@ int RunPhysicsHostTests(int &total)
 #ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
                           {"Physics snapshot round trip", PhysicsSnapshotRoundTrip},
 #endif
+                          {"Movement check seeds", MovementCheckSeeds},
                           {"Velocity and profiler isolation", VelocityAndProfiler},
                           {"Convex input precision", ConvexInputPrecision},
                           {"Matrix conversions", MatrixConversions},
