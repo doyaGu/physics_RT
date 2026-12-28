@@ -5,10 +5,12 @@
 
 #include "CKTimeManager.h"
 #include "CKMesh.h"
+#include "PhysicsHullProvider.h"
 #include "CK3dEntity.h"
 #include "CK3dObject.h"
 #include "CKParameterOut.h"
 #include "VxMatrix.h"
+#include "VxMath.h"
 #include "VxWindowFunctions.h"
 #include "VxScalar.h"
 
@@ -16,6 +18,9 @@
 #include "ivp_surbuild_pointsoup.hxx"
 #include "ivp_surman_polygon.hxx"
 #include "ivu_fpu.hxx"
+#if IVP_ENABLE_X87_EMULATION
+#include "ivu_x87.hxx"
+#endif
 
 #include <float.h>
 
@@ -504,47 +509,15 @@ int CKIpionManager::CreatePhysicsObjectOnParameters(CK3dEntity *target, int conv
         IVP_SurfaceManager *surman = GetCollisionSurface(collisionSurface);
         if (!surman)
         {
-            IVP_SurfaceBuilder_Ledge_Soup builder;
-            int ledgeCount = 0;
-
-            if (convexCount > 0)
+            IVP_Compact_Surface *compactSurface =
+                GetOrBuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
+            if (compactSurface)
             {
-                for (int i = 0; i < convexCount; i++)
-                {
-                    if (convexes[i])
-                    {
-                        ledgeCount += AddConvexSurface(&builder, convexes[i], &scale);
-                    }
-                }
-            }
-
-            if (concaveCount > 0)
-            {
-                for (int i = 0; i < concaveCount; i++)
-                {
-                    if (concaves[i])
-                    {
-                        AddConcaveSurface(&builder, concaves[i], &scale);
-                        ++ledgeCount;
-                    }
-                }
-            }
-
-            if (ledgeCount != 0)
-            {
-                IVP_Compact_Surface *compactSurface = builder.compile();
-                if (compactSurface)
-                {
-                    surman = new IVP_SurfaceManager_Polygon(compactSurface);
-                    if (surman)
-                        AddCollisionSurface(collisionSurface, surman, compactSurface);
-                    else
-                        ivp_free_aligned(compactSurface);
-                }
-            }
-            else
-            {
-                m_Context->OutputToConsoleEx("Error: incorrect mesh for %s !\n", target->GetName());
+                surman = new IVP_SurfaceManager_Polygon(compactSurface);
+                if (surman)
+                    AddCollisionSurface(collisionSurface, surman, compactSurface);
+                else
+                    ivp_free_aligned(compactSurface);
             }
         }
 
@@ -576,6 +549,114 @@ int CKIpionManager::CreatePhysicsObjectOnParameters(CK3dEntity *target, int conv
     m_PhysicsObjects.Insert(target->GetID(), po);
 
     return CK_OK;
+}
+
+// Match the inputs consumed by AddConvexSurface and AddConcaveSurface.
+// Only concave meshes use the face indices. Ignore vertex stride padding.
+static void AppendHullData(std::vector<unsigned char> &key, const void *data, size_t size)
+{
+    const unsigned char *bytes = static_cast<const unsigned char *>(data);
+    key.insert(key.end(), bytes, bytes + size);
+}
+
+static void AppendHullPositions(std::vector<unsigned char> &key, CKMesh *mesh)
+{
+    const int count = mesh ? mesh->GetVertexCount() : -1;
+    AppendHullData(key, &count, sizeof(count));
+    if (count <= 0)
+        return;
+    CKDWORD stride = 0;
+    const CKBYTE *positions = static_cast<const CKBYTE *>(mesh->GetPositionsPtr(&stride));
+    // Grow once per mesh. Vertex normals and texture coordinates are not
+    // inputs to the surface builder.
+    const size_t offset = key.size();
+    const size_t width = sizeof(VxVector);
+    if (size_t(count) <= (key.max_size() - offset) / width)
+    {
+        key.resize(offset + size_t(count) * width);
+        if (VxCopyStructure(count, key.data() + offset, width, width, positions, stride))
+            return;
+        key.resize(offset);
+    }
+    for (int i = 0; i < count; ++i)
+        AppendHullData(key, positions + size_t(i) * stride, width);
+}
+
+static void GetHullInputs(std::vector<unsigned char> &key, const VxVector &scale, int convexCount, CKMesh **convexes,
+                          int concaveCount, CKMesh **concaves)
+{
+    AppendHullData(key, &scale, sizeof(scale));
+#if IVP_ENABLE_X87_EMULATION
+    const IVP_X87_Control control = IVP_X87_Control::current();
+    const int mode[] = {int(control.precision), int(control.rounding)};
+    AppendHullData(key, mode, sizeof(mode));
+#endif
+    AppendHullData(key, &convexCount, sizeof(convexCount));
+    for (int i = 0; i < convexCount; ++i)
+        AppendHullPositions(key, convexes[i]);
+    for (int i = 0; i < concaveCount; ++i)
+    {
+        CKMesh *mesh = concaves[i];
+        AppendHullPositions(key, mesh);
+        const int faces = mesh ? mesh->GetFaceCount() : 0;
+        AppendHullData(key, &faces, sizeof(faces));
+        if (faces > 0)
+            AppendHullData(key, mesh->GetFacesIndices(), size_t(faces) * 3 * sizeof(CKWORD));
+    }
+}
+
+static void RestoreHullPrecision()
+{
+#if IVP_ENABLE_X87_EMULATION
+    // convert_pointsoup_to_compact_ledge leaves this precision selected.
+    IVP_X87_Control control = IVP_X87_Control::current();
+    control.precision = IVP_X87_Arithmetic::PRECISION_64;
+    IVP_X87_Control::set(control);
+#endif
+}
+
+IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                                               int concaveCount, CKMesh **concaves, VxVector &scale)
+{
+    if (!m_HullStore)
+        return BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
+
+    std::vector<unsigned char> inputs;
+    GetHullInputs(inputs, scale, convexCount, convexes, concaveCount, concaves);
+    IVP_Compact_Surface *surface = m_HullStore->Load(inputs);
+    if (surface)
+    {
+        RestoreHullPrecision();
+        return surface;
+    }
+    surface = BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
+    if (surface)
+        m_HullStore->Save(inputs, surface);
+    return surface;
+}
+
+IVP_Compact_Surface *CKIpionManager::BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                                          int concaveCount, CKMesh **concaves, VxVector &scale)
+{
+    IVP_SurfaceBuilder_Ledge_Soup builder;
+    int ledgeCount = 0;
+    for (int i = 0; i < convexCount; ++i)
+        if (convexes[i])
+            ledgeCount += AddConvexSurface(&builder, convexes[i], &scale);
+    for (int i = 0; i < concaveCount; ++i)
+    {
+        if (concaves[i])
+        {
+            AddConcaveSurface(&builder, concaves[i], &scale);
+            ++ledgeCount;
+        }
+    }
+    if (!ledgeCount)
+    {
+        m_Context->OutputToConsoleEx("Error: incorrect mesh for %s !\n", target->GetName());
+        return NULL;
+    }
+    return builder.compile();
 }
 
 IVP_Polygon *CKIpionManager::CreatePhysicsMultiBall(CKSTRING name, float mass, int ballCount,

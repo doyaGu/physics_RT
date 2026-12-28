@@ -25,6 +25,7 @@ set(PHYSICS_RT_SOURCES
         physics_RT.cpp
         CKIpionManager.cpp
         CKIpionManager.h
+        PhysicsHullProvider.h
         PhysicsCallback.cpp
         PhysicsCallback.h
         PhysicsContact.cpp

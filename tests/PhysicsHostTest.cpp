@@ -1,5 +1,9 @@
 #include "PhysicsSDK.h"
 #include "CKIpionManager.h"
+#include "PhysicsHullProvider.h"
+#if IVP_ENABLE_X87_EMULATION
+#include "ivu_x87.hxx"
+#endif
 #include "PhysicsState.h"
 #include "Convert.h"
 #include "RCKRenderObject.h"
@@ -229,6 +233,87 @@ static void VelocityAndProfiler()
     Check(f.manager->m_HasPhysicsCalls == 0, "internal reads must not change profiler counts");
     f.manager->GetPhysicsObject(entity, FALSE);
     Check(f.manager->m_HasPhysicsCalls == 1, "explicit profiled lookup counted once");
+}
+
+class TestHullStore : public PhysicsHullProvider
+{
+public:
+    int loads = 0, saves = 0, hits = 0;
+    std::vector<unsigned char> key, bytes;
+
+    IVP_Compact_Surface *Load(const std::vector<unsigned char> &inputs) override
+    {
+        ++loads;
+        if (inputs != key)
+            return NULL;
+        ++hits;
+        void *surface = ivp_malloc_aligned(bytes.size(), 16);
+        Check(surface != NULL, "allocate surface copy");
+        std::memcpy(surface, bytes.data(), bytes.size());
+        return static_cast<IVP_Compact_Surface *>(surface);
+    }
+
+    void Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface) override
+    {
+        ++saves;
+        key = inputs;
+        const unsigned char *data = reinterpret_cast<const unsigned char *>(surface);
+        bytes.assign(data, data + surface->get_size());
+    }
+};
+
+static void HullProvider()
+{
+    TestHullStore store;
+    HostFixture f;
+    RCKMesh mesh(f.context, "hull");
+    VxVector vertices[] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    Check(mesh.SetVertexCount(4) != FALSE, "allocate tetrahedron");
+    for (int i = 0; i < 4; ++i)
+        mesh.SetVertexPosition(i, &vertices[i]);
+
+    auto create = [&](const char *name)
+    {
+        CK3dEntity *target = f.Entity(name);
+        CKMesh *input = &mesh;
+        IVP_Material *material = new IVP_Material_Simple(0.4f, 0.5f);
+        Check(f.manager->CreatePhysicsObjectOnParameters(
+                  target, 1, &input, 0, NULL, NULL, 0, NULL, 0, const_cast<char *>(name), NULL, FALSE,
+                  material, 1, NULL, TRUE, FALSE, TRUE, 0.1f, 0.1f) == CK_OK, "create polygon");
+        f.manager->OwnMaterial(target, material);
+    };
+
+    create("default");
+    f.manager->SetHullStore(&store);
+    create("default");
+    Check(!store.loads && !store.saves, "named surface wins before provider lookup");
+#if IVP_ENABLE_X87_EMULATION
+    IVP_X87_Control start = IVP_X87_Control::current();
+    start.precision = IVP_X87_Arithmetic::PRECISION_24;
+    IVP_X87_Control::set(start);
+#endif
+    create("miss");
+    Check(store.loads == 1 && store.saves == 1 && !store.hits, "save a new surface");
+#if IVP_ENABLE_X87_EMULATION
+    IVP_X87_Control::set(start);
+#endif
+    VxVector normal(0, 1, 0);
+    mesh.SetVertexNormal(1, &normal);
+    create("hit");
+    Check(store.hits == 1 && store.saves == 1, "share positions across names and ignore normals");
+#if IVP_ENABLE_X87_EMULATION
+    Check(IVP_X87_Control::current().precision == IVP_X87_Arithmetic::PRECISION_64, "hit preserves builder precision");
+    create("different precision");
+    Check(store.saves == 2, "precision affects the key");
+#endif
+    vertices[1].x = 2;
+    mesh.SetVertexPosition(1, &vertices[1]);
+    create("modified");
+    Check(store.hits == 1 && store.loads == store.saves + 1, "changed geometry is a miss");
+    const int before = store.loads;
+    f.manager->SetHullStore(NULL);
+    create("detached");
+    Check(store.loads == before, "detached provider is not used");
 }
 
 static void ConvexInputPrecision()
@@ -737,6 +822,7 @@ int RunPhysicsHostTests(int &total)
 #endif
                           {"Movement check seeds", MovementCheckSeeds},
                           {"Velocity and profiler isolation", VelocityAndProfiler},
+                          {"Optional hull provider", HullProvider},
                           {"Convex input precision", ConvexInputPrecision},
                           {"Matrix conversions", MatrixConversions},
                           {"Collision shape scale rounding", CollisionShapeScaleRounding},
