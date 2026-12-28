@@ -58,7 +58,9 @@ CKERROR CreatePhysicsContinuousContactProto(CKBehaviorPrototype **pproto)
     proto->SetFlags(CK_BEHAVIORPROTOTYPE_NORMAL);
     proto->SetFunction(PhysicsContinuousContact);
 
-    proto->SetBehaviorFlags((CK_BEHAVIOR_FLAGS)(CKBEHAVIOR_TARGETABLE | CKBEHAVIOR_INTERNALLYCREATEDOUTPUTS));
+    // Retail advertises input parameters even though the settings
+    // callback resizes outputs. Loaded scripts expose this flag.
+    proto->SetBehaviorFlags((CK_BEHAVIOR_FLAGS)(CKBEHAVIOR_TARGETABLE | CKBEHAVIOR_INTERNALLYCREATEDINPUTPARAMS));
     proto->SetBehaviorCallbackFct(PhysicsContinuousContactCallBack);
 
     *pproto = proto;

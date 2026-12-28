@@ -459,6 +459,9 @@ static void ContactSettingsAndCleanup()
     CK3dEntity *owner = f.Entity("contact");
     f.Ball(owner);
     CKBehavior *behavior = f.Behavior(FillBehaviorPhysicsContinuousContactDecl, owner);
+    const CK_BEHAVIOR_FLAGS flags = behavior->GetFlags();
+    Check((flags & CKBEHAVIOR_INTERNALLYCREATEDINPUTPARAMS) != 0 &&
+          (flags & CKBEHAVIOR_INTERNALLYCREATEDOUTPUTS) == 0, "retail continuous contact flags");
     Check(f.Run(behavior) == CKBR_ACTIVATENEXTFRAME, "install continuous contact");
     PhysicsObject *object = f.manager->GetPhysicsObject(owner);
     Check(object->m_ContactData != NULL, "contact data attached");
