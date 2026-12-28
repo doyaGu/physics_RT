@@ -7,8 +7,6 @@
 #include "ivp_environment.hxx"
 #include "ivp_time.hxx"
 
-extern int ivp_srand_read();
-
 void IVP_Environment_External_Clock::Reset(IVP_Environment *environment)
 {
     environment->get_time_manager()->base_time = IVP_Time(0.0);
@@ -37,17 +35,53 @@ static void PHYSICS_RT_CALL ResetTime(void *opaque, float delta_ms)
 static void PHYSICS_RT_CALL ReadBaseline(void *opaque, float *factor, short *movement_check, int *seed)
 {
     CKIpionManager *manager = static_cast<CKIpionManager *>(opaque);
+    IVP_Environment *environment = manager->GetEnvironment();
     *factor = manager->m_PhysicsTimeFactor;
-    *movement_check = IVP_Environment_External_Clock::Read(manager->GetEnvironment());
-    *seed = ivp_srand_read();
+    *movement_check = IVP_Environment_External_Clock::Read(environment);
+    *seed = environment->get_movement_check_seed();
 }
 
 static void PHYSICS_RT_CALL RestoreBaseline(void *opaque, float factor, short movement_check, int seed)
 {
     CKIpionManager *manager = static_cast<CKIpionManager *>(opaque);
+    IVP_Environment *environment = manager->GetEnvironment();
     manager->m_PhysicsTimeFactor = factor;
-    IVP_Environment_External_Clock::Write(manager->GetEnvironment(), movement_check);
-    ivp_srand(seed);
+    IVP_Environment_External_Clock::Write(environment, movement_check);
+    environment->set_movement_check_seed(seed);
+}
+
+// Version 1 has no manager argument for these three calls. Never pick
+// one context on behalf of a host running several worlds.
+static IVP_Environment *SingleEnvironment()
+{
+    CKContext *context = GetCKContext(0);
+    if (!context || GetCKContext(1))
+        return nullptr;
+    CKIpionManager *manager = CKIpionManager::GetManager(context);
+    return manager ? manager->GetEnvironment() : nullptr;
+}
+
+static void PHYSICS_RT_CALL SetSeed(int seed)
+{
+    if (IVP_Environment *environment = SingleEnvironment())
+        environment->set_movement_check_seed(seed == 0 ? 1 : seed);
+}
+
+static int PHYSICS_RT_CALL ReadSeed()
+{
+    IVP_Environment *environment = SingleEnvironment();
+    return environment ? environment->get_movement_check_seed() : 0;
+}
+
+static float PHYSICS_RT_CALL Random()
+{
+    IVP_Environment *environment = SingleEnvironment();
+    if (!environment)
+        return 0.0f;
+    int seed = environment->get_movement_check_seed();
+    float value = ivp_rand(seed);
+    environment->set_movement_check_seed(seed);
+    return value;
 }
 
 static void PHYSICS_RT_CALL SetTimeFactor(void *opaque, float factor)
@@ -94,8 +128,8 @@ extern "C" PHYSICS_RT_STATE_API const PhysicsRTStateApi *PHYSICS_RT_CALL Physics
                                           SetTimeFactor,
                                           ReadVelocity,
                                           IsSleeping,
-                                          ivp_srand,
-                                          ivp_srand_read,
-                                          ivp_rand};
+                                          SetSeed,
+                                          ReadSeed,
+                                          Random};
     return version == api.version ? &api : NULL;
 }

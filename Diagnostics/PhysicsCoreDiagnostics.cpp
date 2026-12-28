@@ -10,8 +10,6 @@
 #include "ivp_calc_next_psi_solver.hxx"
 #include "ivp_sim_unit.hxx"
 
-extern int ivp_srand_read();
-
 // clang-format off
 extern "C" void physics_rt_debug_force_entry();
 #pragma comment(linker, "/alternatename:_physics_rt_debug_force_entry=?do_simulation_controller@PhysicsControllerForce@@UAEXPAVIVP_Event_Sim@@PAV?$IVP_U_Vector@VIVP_Core@@@@@Z")
@@ -188,7 +186,7 @@ PHYSICS_RT_DIAGNOSTIC unsigned int __cdecl PhysicsRT_DebugReadSimulationUnit(voi
     auto *unit = static_cast<IVP_Simulation_Unit *>(opaque);
     auto *environment = static_cast<IVP_Event_Sim *>(event)->environment;
     meta[0] = IVP_Environment_External_Clock::Read(environment);
-    meta[1] = ivp_srand_read();
+    meta[1] = environment->get_movement_check_seed();
     meta[2] = unit->get_unit_movement_type();
     meta[3] = unit->sim_unit_has_fast_objects;
     const unsigned int count = unit->sim_unit_cores.len();

@@ -8,8 +8,6 @@
 #include <cmath>
 #include <cstring>
 
-extern int ivp_srand_read();
-
 namespace {
 // IVP's solver contains intrusive links, contact caches and scheduled events.
 // Rebuild these by driving only the solver from a deterministic scene baseline.
@@ -63,12 +61,6 @@ struct Archive {
         return value;
     }
 };
-
-struct SeedScope {
-    int previous = ivp_srand_read();
-    explicit SeedScope(int seed) { ivp_srand(seed); }
-    ~SeedScope() { ivp_srand(previous); }
-};
 }
 
 struct PhysicsTimeline {
@@ -76,7 +68,6 @@ struct PhysicsTimeline {
     XArray<Change> changes;
     XArray<CK_ID> bodies;
     CKDWORD baseline = 0;
-    int seed = 1;
     bool valid = true;
 
     PhysicsObject *Body(CKIpionManager *manager, int index) const {
@@ -201,7 +192,7 @@ struct PhysicsTimeline {
             }
             if (apply) {
                 if (IVP_Environment_External_Clock::Read(manager->GetEnvironment()) != step.check) return false;
-                SeedScope local(step.seed);
+                manager->GetEnvironment()->set_movement_check_seed(step.seed);
                 VxVector gravity;
                 manager->GetGravity(gravity);
                 if (gravity.x != step.gravity[0] || gravity.y != step.gravity[1] || gravity.z != step.gravity[2])
@@ -211,14 +202,14 @@ struct PhysicsTimeline {
                 steps.PushBack(step);
             }
         }
-        int nextSeed = ar.Transfer(seed);
+        int nextSeed = ar.Transfer(manager->GetEnvironment()->get_movement_check_seed());
         float smoothed = ar.Transfer(manager->m_DeltaTime);
         float delta = ar.Transfer(manager->m_PhysicsDeltaTime);
         float factor = ar.Transfer(manager->m_PhysicsTimeFactor);
         if (!std::isfinite(smoothed) || !std::isfinite(delta) || !std::isfinite(factor)) return false;
         if (!Contacts(manager, ar, apply)) return false;
         if (apply) {
-            seed = nextSeed;
+            manager->GetEnvironment()->set_movement_check_seed(nextSeed);
             manager->m_DeltaTime = smoothed;
             manager->m_PhysicsDeltaTime = delta;
             manager->m_PhysicsTimeFactor = factor;
@@ -231,12 +222,12 @@ struct PhysicsTimeline {
 
 void AdvancePhysicsTimeline(CKIpionManager *manager) {
     auto &timeline = *manager->m_Timeline;
-    SeedScope local(timeline.seed);
+    auto *environment = manager->GetEnvironment();
     timeline.valid = timeline.Stable(manager) && timeline.steps.Size() < MaxSteps;
     VxVector gravity;
     manager->GetGravity(gravity);
     Step step = {manager->m_DeltaTime, manager->m_PhysicsDeltaTime, manager->m_PhysicsTimeFactor,
-                 timeline.seed, IVP_Environment_External_Clock::Read(manager->GetEnvironment()), 0, 0,
+                 environment->get_movement_check_seed(), IVP_Environment_External_Clock::Read(environment), 0, 0,
                  {gravity.x, gravity.y, gravity.z}};
     for (int i = 0; timeline.valid && i < timeline.bodies.Size(); ++i) {
         auto *core = timeline.Body(manager, i)->m_RealObject->get_core();
@@ -257,8 +248,7 @@ void AdvancePhysicsTimeline(CKIpionManager *manager) {
             ++step.changes;
         }
     }
-    manager->GetEnvironment()->simulate_dtime(step.delta);
-    timeline.seed = ivp_srand_read();
+    environment->simulate_dtime(step.delta);
     if (timeline.Stable(manager)) {
         step.result = timeline.Fingerprint(manager);
         timeline.steps.PushBack(step);
@@ -305,7 +295,6 @@ extern "C" PHYSICS_RT_STATE_API int PHYSICS_RT_CALL PhysicsRT_BeginSnapshot(
         return 0;
     }
     timeline->baseline = timeline->Fingerprint(manager);
-    timeline->seed = ivp_srand_read();
     manager->m_Timeline = timeline;
     *section = {TT_PHYSICS_MANAGER_GUID, 2, manager, Capture,
         [](void *s, const CKBYTE *b, int n) { return Read(s, b, n, false); },
