@@ -697,8 +697,9 @@ static void CollisionShapeScaleRounding()
     entity->SetWorldMatrix(rotation);
     VxVector collision;
     entity->GetScale(&collision, TRUE);
-    const VxVector expected(Magnitude(rotation[0]), Magnitude(rotation[1]), Magnitude(rotation[2]));
-    Check(collision == expected, "collision shape scale uses VxMath vector magnitude rounding");
+    // GetScale stores the squared axis length as a float before taking the root.
+    const VxVector expected(0.9999999403953552f, 0.9999999403953552f, 1.0f);
+    Check(collision == expected, "collision shape scale rounds the squared axis length");
 }
 
 static void HingeAxisNormalizationRounding()
