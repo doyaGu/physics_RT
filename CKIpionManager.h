@@ -34,6 +34,7 @@
 #define TERRATOOLS_GUID CKGUID(0x56495254, 0x4f4f4c53)
 #define TT_PHYSICS_MANAGER_GUID CKGUID(0x6BED328B, 0x141F5148)
 
+class PhysicsHullProvider;
 class PhysicsObjectListener;
 class PhysicsCollisionListener;
 
@@ -186,6 +187,9 @@ public:
 
     PhysicsContactManager *GetContactManager() const { return m_ContactManager; }
 
+    // Borrowed until replaced or detached with NULL. Named surfaces already
+    // in the manager take precedence. The default is no backing store.
+    void SetHullStore(PhysicsHullProvider *store) { m_HullStore = store; }
     IVP_SurfaceManager *GetCollisionSurface(const char *name) const;
     void OwnCollisionSurface(IVP_SurfaceManager *collisionSurface, IVP_Compact_Surface *compactSurface);
     void OwnPrivateCollisionSurface(CK3dEntity *owner, IVP_SurfaceManager *collisionSurface,
@@ -259,6 +263,13 @@ public:
 #ifdef CK2_ENABLE_RUNTIME_SNAPSHOT
     struct PhysicsTimeline *m_Timeline = nullptr;
 #endif
+
+private:
+    PhysicsHullProvider *m_HullStore = nullptr;
+    IVP_Compact_Surface *GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                                   int concaveCount, CKMesh **concaves, VxVector &scale);
+    IVP_Compact_Surface *BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                              int concaveCount, CKMesh **concaves, VxVector &scale);
 };
 
 #endif // PHYSICS_RT_IPIONMANAGER_H

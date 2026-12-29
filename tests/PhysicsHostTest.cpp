@@ -1,5 +1,7 @@
 #include "PhysicsSDK.h"
 #include "CKIpionManager.h"
+#include "PhysicsHullProvider.h"
+#include "VxFPUControlWord.h"
 #include "PhysicsState.h"
 #include "Convert.h"
 #include "RCKRenderObject.h"
@@ -229,6 +231,99 @@ static void VelocityAndProfiler()
     Check(f.manager->m_HasPhysicsCalls == 0, "internal reads must not change profiler counts");
     f.manager->GetPhysicsObject(entity, FALSE);
     Check(f.manager->m_HasPhysicsCalls == 1, "explicit profiled lookup counted once");
+}
+
+class TestHullStore : public PhysicsHullProvider
+{
+public:
+    int loads = 0, saves = 0, hits = 0;
+    XArray<XBYTE> key, bytes;
+
+    IVP_Compact_Surface *Load(const XArray<XBYTE> &inputs) override
+    {
+        ++loads;
+        if (inputs.Size() != key.Size() || std::memcmp(inputs.Begin(), key.Begin(), inputs.Size()) != 0)
+            return NULL;
+        ++hits;
+        void *surface = ivp_malloc_aligned(bytes.Size(), 16);
+        Check(surface != NULL, "allocate surface copy");
+        std::memcpy(surface, bytes.Begin(), bytes.Size());
+        return static_cast<IVP_Compact_Surface *>(surface);
+    }
+
+    void Save(const XArray<XBYTE> &inputs, const IVP_Compact_Surface *surface) override
+    {
+        ++saves;
+        key = inputs;
+        bytes.Resize(surface->get_size());
+        std::memcpy(bytes.Begin(), surface, bytes.Size());
+    }
+};
+
+static void HullProvider()
+{
+    TestHullStore store;
+    HostFixture f;
+    RCKMesh mesh(f.context, "hull");
+    VxVector vertices[] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    Check(mesh.SetVertexCount(4) != FALSE, "allocate tetrahedron");
+    for (int i = 0; i < 4; ++i)
+        mesh.SetVertexPosition(i, &vertices[i]);
+
+    auto create = [&](const char *name, bool concave = false, const VxVector *scale = nullptr)
+    {
+        CK3dEntity *target = f.Entity(name);
+        if (scale)
+            target->SetScale(scale);
+        CKMesh *input = &mesh;
+        IVP_Material *material = new IVP_Material_Simple(0.4f, 0.5f);
+        Check(f.manager->CreatePhysicsObjectOnParameters(
+                  target, concave ? 0 : 1, &input, 0, NULL, NULL, concave ? 1 : 0, &input, 0,
+                  const_cast<char *>(name), NULL, FALSE,
+                  material, 1, NULL, TRUE, FALSE, TRUE, 0.1f, 0.1f) == CK_OK, "create polygon");
+        f.manager->OwnMaterial(target, material);
+    };
+
+    create("default");
+    f.manager->SetHullStore(&store);
+    create("default");
+    Check(!store.loads && !store.saves, "named surface wins before provider lookup");
+    const XWORD saved = VxGetFPUControlWord();
+    VxSetBaseFPUControlWord();
+    const XWORD start = VxGetFPUControlWord();
+    create("miss");
+    Check(store.loads == 1 && store.saves == 1 && !store.hits, "save a new surface");
+    const XWORD afterBuild = VxGetFPUControlWord();
+    VxSetFPUControlWord(start);
+    VxVector normal(0, 1, 0);
+    mesh.SetVertexNormal(1, &normal);
+    create("hit");
+    Check(store.hits == 1 && store.saves == 1, "share positions across names and ignore normals");
+    Check(VxGetFPUControlWord() == afterBuild, "hit preserves builder precision");
+    VxSetFPUControlWord(static_cast<XWORD>(start | 0x0300));
+    create("different precision");
+    Check(store.saves == 2, "precision affects the key");
+    VxSetFPUControlWord(static_cast<XWORD>(start | 0x0300));
+    vertices[1].x = 2;
+    mesh.SetVertexPosition(1, &vertices[1]);
+    create("modified");
+    Check(store.hits == 1 && store.loads == store.saves + 1, "changed geometry is a miss");
+    const VxVector scale(2, 1, 1);
+    create("scaled", false, &scale);
+    Check(store.saves == 4, "scale affects the key");
+    Check(mesh.SetFaceCount(1) != FALSE, "allocate triangle");
+    mesh.SetFaceVertexIndex(0, 0, 1, 2);
+    create("triangle", true);
+    create("same triangle", true);
+    Check(store.saves == 5 && store.hits == 2, "reuse the same concave face");
+    mesh.SetFaceVertexIndex(0, 0, 1, 3);
+    create("changed triangle", true);
+    Check(store.saves == 6, "concave face indices affect the key");
+    const int before = store.loads;
+    f.manager->SetHullStore(NULL);
+    create("detached");
+    Check(store.loads == before, "detached provider is not used");
+    VxSetFPUControlWord(saved);
 }
 
 static void ConvexInputPrecision()
@@ -737,6 +832,7 @@ int RunPhysicsHostTests(int &total)
 #endif
                           {"Movement check seeds", MovementCheckSeeds},
                           {"Velocity and profiler isolation", VelocityAndProfiler},
+                          {"Optional hull provider", HullProvider},
                           {"Convex input precision", ConvexInputPrecision},
                           {"Matrix conversions", MatrixConversions},
                           {"Collision shape scale rounding", CollisionShapeScaleRounding},
