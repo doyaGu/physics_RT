@@ -16,12 +16,14 @@
 #include "VxFPUControlWord.h"
 
 #include "ivp_performancecounter.hxx"
+#include "ivp_compact_surface.hxx"
 #include "ivp_surbuild_pointsoup.hxx"
 #include "ivp_surman_polygon.hxx"
 #include "ivu_fpu.hxx"
 
 #include <float.h>
 #include <limits.h>
+#include <map>
 #include <string.h>
 
 bool CKIpionManager::IsPhysicsHandleBehavior(CKGUID guid)
@@ -50,6 +52,53 @@ static void DeleteCollisionSurfaceOwner(PhysicsCollisionSurface *surface)
     if (surface->m_CompactSurface)
         ivp_free_aligned(surface->m_CompactSurface);
     delete surface;
+}
+
+// A named surface owns its allocation. Keep bytes so removing one name
+// cannot invalidate a surface registered under another.
+struct PhysicsConvexCache
+{
+    using Bytes = XArray<XBYTE>;
+    struct Less
+    {
+        bool operator()(const Bytes &a, const Bytes &b) const
+        {
+            if (a.Size() != b.Size())
+                return a.Size() < b.Size();
+            return memcmp(a.Begin(), b.Begin(), a.Size()) < 0;
+        }
+    };
+    std::map<Bytes, Bytes, Less> entries;
+
+    IVP_Compact_Surface *Find(const Bytes &key) const
+    {
+        const auto it = entries.find(key);
+        if (it == entries.end())
+            return NULL;
+        const Bytes &bytes = it->second;
+        void *copy = ivp_malloc_aligned(bytes.Size(), 16);
+        if (copy)
+            memcpy(copy, bytes.Begin(), bytes.Size());
+        return static_cast<IVP_Compact_Surface *>(copy);
+    }
+
+    void Remember(const Bytes &key, const IVP_Compact_Surface *surface)
+    {
+        Bytes &bytes = entries[key];
+        bytes.Resize(surface->get_size());
+        memcpy(bytes.Begin(), surface, bytes.Size());
+    }
+};
+
+void CKIpionManager::EnableConvexCache(CKBOOL enabled)
+{
+    if (enabled && !m_ConvexCache)
+        m_ConvexCache = new PhysicsConvexCache;
+    if (!enabled)
+    {
+        delete m_ConvexCache;
+        m_ConvexCache = NULL;
+    }
 }
 
 class PhysicsObjectListener : public IVP_Listener_Object
@@ -217,6 +266,7 @@ CKIpionManager::~CKIpionManager()
 {
     DestroyEnvironment();
     DeleteCollisionSurfaces();
+    delete m_ConvexCache;
     ClearLiquidSurfaces();
 }
 
@@ -605,29 +655,61 @@ static bool AppendHullMeshes(XArray<XBYTE> &key, int count, CKMesh **meshes, boo
     return true;
 }
 
+static bool GetHullInputs(XArray<XBYTE> &inputs, const VxVector &scale, int convexCount, CKMesh **convexes,
+                          int concaveCount, CKMesh **concaves)
+{
+    const XDWORD control = VxGetFPUControlWord();
+    return AppendHullValue(inputs, scale) && AppendHullValue(inputs, control) &&
+           AppendHullMeshes(inputs, convexCount, convexes, false) &&
+           AppendHullMeshes(inputs, concaveCount, concaves, true);
+}
+
 IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
                                                                int concaveCount, CKMesh **concaves, VxVector &scale)
 {
-    if (!m_HullStore)
+    const bool cache = m_ConvexCache && convexCount > 0 && concaveCount <= 0;
+    XArray<XBYTE> inputs;
+    if ((!cache && !m_HullStore) || !GetHullInputs(inputs, scale, convexCount, convexes, concaveCount, concaves))
         return BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
 
-    XArray<XBYTE> inputs;
-    const XDWORD control = VxGetFPUControlWord();
-    if (!AppendHullValue(inputs, scale) ||
-        !AppendHullValue(inputs, control) ||
-        !AppendHullMeshes(inputs, convexCount, convexes, false) ||
-        !AppendHullMeshes(inputs, concaveCount, concaves, true))
-        return BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
-    IVP_Compact_Surface *surface = m_HullStore->Load(inputs);
+    IVP_Compact_Surface *surface = cache ? m_ConvexCache->Find(inputs) : NULL;
+    const bool remembered = surface != NULL;
+    if (!surface && m_HullStore)
+        surface = m_HullStore->Load(inputs);
     if (surface)
-    {
         IVP_SurfaceBuilder_Pointsoup::select_conversion_precision();
-        return surface;
+    else
+    {
+        surface = BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
+        if (surface && m_HullStore)
+            m_HullStore->Save(inputs, surface);
     }
-    surface = BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
-    if (surface)
-        m_HullStore->Save(inputs, surface);
+    if (surface && cache && !remembered)
+        m_ConvexCache->Remember(inputs, surface);
     return surface;
+}
+
+int CKIpionManager::RememberConvexSurface(CK3dEntity *target, int convexCount, CKMesh **convexes)
+{
+    if (!m_ConvexCache || !target || convexCount <= 0 || !convexes)
+        return -1;
+    // A point soup conversion selects extended precision. Do not change
+    // precision as a side effect of precomputing a shape.
+    if ((VxGetFPUControlWord() & 0x0300) != 0x0300)
+        return -1;
+    VxVector scale;
+    target->GetScale(&scale);
+    XArray<XBYTE> inputs;
+    if (!GetHullInputs(inputs, scale, convexCount, convexes, 0, NULL))
+        return -1;
+    if (m_ConvexCache->entries.count(inputs))
+        return 0;
+    IVP_Compact_Surface *surface = BuildCollisionSurface(target, convexCount, convexes, 0, NULL, scale);
+    if (!surface)
+        return -1;
+    m_ConvexCache->Remember(inputs, surface);
+    ivp_free_aligned(surface);
+    return 1;
 }
 
 IVP_Compact_Surface *CKIpionManager::BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
@@ -1021,6 +1103,8 @@ void CKIpionManager::DeleteCollisionSurfaces()
         DeleteCollisionSurfaceOwner(surface);
     }
 
+    if (m_ConvexCache)
+        m_ConvexCache->entries.clear();
     delete m_CollisionSurfaces;
     m_CollisionSurfaces = NULL;
 }

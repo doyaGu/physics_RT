@@ -326,6 +326,43 @@ static void HullProvider()
     VxSetFPUControlWord(saved);
 }
 
+static void ConvexCache()
+{
+    HostFixture f;
+    CK3dEntity *owner = f.Entity("cache");
+    RCKMesh mesh(f.context, "shape");
+    VxVector points[] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    Check(mesh.SetVertexCount(4) != FALSE, "allocate vertices");
+    for (int i = 0; i < 4; ++i)
+        mesh.SetVertexPosition(i, &points[i]);
+    CKMesh *input = &mesh;
+    auto warm = [&]() { return f.manager->RememberConvexSurface(owner, 1, &input); };
+    Check(warm() == -1, "off by default");
+    f.manager->EnableConvexCache(TRUE);
+    const XWORD saved = VxGetFPUControlWord();
+    VxSetBaseFPUControlWord();
+    Check(warm() == -1, "precomputation must not change precision");
+    VxSetFPUControlWord(static_cast<XWORD>(saved | 0x0300));
+    Check(warm() == 1 && warm() == 0, "build once");
+    TestHullStore store;
+    f.manager->SetHullStore(&store);
+    IVP_Material *material = new IVP_Material_Simple(0.4f, 0.5f);
+    Check(f.manager->CreatePhysicsObjectOnParameters(
+              owner, 1, &input, 0, NULL, NULL, 0, NULL, 1, const_cast<char *>("cached"), NULL, FALSE,
+              material, 1, NULL, TRUE, FALSE, TRUE, 0.1f, 0.1f) == CK_OK, "use cached surface");
+    f.manager->OwnMaterial(owner, material);
+    Check(!store.loads && !store.saves, "memory hit before external provider");
+    f.manager->SetHullStore(NULL);
+    points[1].x = 2;
+    mesh.SetVertexPosition(1, &points[1]);
+    Check(warm() == 1, "changed vertex");
+    f.manager->EnableConvexCache(FALSE);
+    Check(f.manager->GetCollisionSurface("cached") != NULL, "named surface remains independently owned");
+    f.manager->EnableConvexCache(TRUE);
+    Check(warm() == 1, "disabling clears cached copies");
+    VxSetFPUControlWord(saved);
+}
+
 static void ConvexInputPrecision()
 {
     HostFixture f;
@@ -834,6 +871,7 @@ int RunPhysicsHostTests(int &total)
                           {"Movement check seeds", MovementCheckSeeds},
                           {"Velocity and profiler isolation", VelocityAndProfiler},
                           {"Optional hull provider", HullProvider},
+                          {"Convex reuse and invalidation", ConvexCache},
                           {"Convex input precision", ConvexInputPrecision},
                           {"Matrix conversions", MatrixConversions},
                           {"Collision shape scale rounding", CollisionShapeScaleRounding},

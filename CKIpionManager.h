@@ -34,6 +34,7 @@
 #define TERRATOOLS_GUID CKGUID(0x56495254, 0x4f4f4c53)
 #define TT_PHYSICS_MANAGER_GUID CKGUID(0x6BED328B, 0x141F5148)
 
+struct PhysicsConvexCache;
 class PhysicsHullProvider;
 class PhysicsObjectListener;
 class PhysicsCollisionListener;
@@ -190,6 +191,12 @@ public:
     // Borrowed until replaced or detached with NULL. Named surfaces already
     // in the manager take precedence. The default is no backing store.
     void SetHullStore(PhysicsHullProvider *store) { m_HullStore = store; }
+    // Off by default. Cache matching convex shapes across names until the
+    // manager clears its surfaces or the cache is disabled.
+    void EnableConvexCache(CKBOOL enabled);
+    // Precompute without installing a named surface. Returns 1 on build,
+    // 0 on a hit and -1 when unavailable.
+    int RememberConvexSurface(CK3dEntity *target, int convexCount, CKMesh **convexes);
     IVP_SurfaceManager *GetCollisionSurface(const char *name) const;
     void OwnCollisionSurface(IVP_SurfaceManager *collisionSurface, IVP_Compact_Surface *compactSurface);
     void OwnPrivateCollisionSurface(CK3dEntity *owner, IVP_SurfaceManager *collisionSurface,
@@ -265,6 +272,7 @@ public:
 #endif
 
 private:
+    PhysicsConvexCache *m_ConvexCache = nullptr;
     PhysicsHullProvider *m_HullStore = nullptr;
     IVP_Compact_Surface *GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
                                                    int concaveCount, CKMesh **concaves, VxVector &scale);
