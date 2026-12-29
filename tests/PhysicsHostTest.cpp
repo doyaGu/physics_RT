@@ -160,6 +160,18 @@ static void TimingAndState()
     f.manager->SetDeltaTime(16.582000732421875f);
     Check(Bits(f.manager->m_DeltaTime) == 0x41619db2, "smoothed physics timestep rounds to float");
     Check(Bits(f.manager->m_PhysicsDeltaTime) == 0x3c9e418f, "physics delta must retain the double intermediate");
+    const float deltas[] = {4.16666651f, 13.01f, 17.33f, 0.001f};
+    float previous = f.manager->m_DeltaTime;
+    for (int i = 0; i < 64; ++i)
+    {
+        const float delta = deltas[i % 4];
+        const double smoothed = (previous * 3.0 + delta) * 0.25;
+        f.manager->SetDeltaTime(delta);
+        previous = (float)smoothed;
+        Check(Bits(f.manager->m_DeltaTime) == Bits(previous), "stored frame time");
+        Check(Bits(f.manager->m_PhysicsDeltaTime) == Bits((float)(smoothed * f.manager->m_PhysicsTimeFactor)),
+              "scale before storing the smoothed frame time");
+    }
     const PhysicsRTStateApi *api = PhysicsRT_GetStateApi(1);
     Check(api && api->size == sizeof(*api) && api->version == 1, "state API v1 layout");
     Check(!PhysicsRT_GetStateApi(0) && !PhysicsRT_GetStateApi(2), "reject unsupported state API versions");

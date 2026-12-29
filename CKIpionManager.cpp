@@ -940,15 +940,10 @@ void CKIpionManager::SetSimulationTimeStep(double step)
 
 void CKIpionManager::SetDeltaTime(float delta)
 {
-    VxScalarContext arithmetic;
-    VxScalarInitContext(arithmetic);
-    const VxScalar previous = VxScalarMultiply(arithmetic, VxScalarLoad(arithmetic, m_DeltaTime),
-                                               VxScalarLoad(arithmetic, 3));
-    const VxScalar smoothed = VxScalarMultiply(arithmetic,
-        VxScalarAdd(arithmetic, previous, VxScalarLoad(arithmetic, delta)), VxScalarLoad(arithmetic, 0.25f));
-    m_DeltaTime = VxScalarStore(arithmetic, smoothed);
-    m_PhysicsDeltaTime = VxScalarStore(arithmetic,
-        VxScalarMultiply(arithmetic, smoothed, VxScalarLoad(arithmetic, m_PhysicsTimeFactor)));
+    const VxScalarContext math;
+    const VxScalar smoothed = (math.Load(m_DeltaTime) * 3 + delta) * 0.25f;
+    m_DeltaTime = smoothed.ToFloat();
+    m_PhysicsDeltaTime = (smoothed * m_PhysicsTimeFactor).ToFloat();
 }
 
 void CKIpionManager::SetTimeFactor(float factor)
