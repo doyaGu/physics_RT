@@ -8,14 +8,13 @@
 #include <cmath>
 #include <cstring>
 
-namespace {
 // IVP's solver contains intrusive links, contact caches and scheduled events.
 // Rebuild these by driving only the solver from a deterministic scene baseline.
 // CK scripts, manager callbacks and the contact output queue are never stepped.
-constexpr int MaxSteps = 36000;
-constexpr int MaxChanges = 131072;
+constexpr int MaxPhysicsSteps = 36000;
+constexpr int MaxVelocityChanges = 131072;
 
-struct Step {
+struct PhysicsStep {
     float smoothed, delta, factor;
     int seed, check;
     CKDWORD result;
@@ -23,12 +22,12 @@ struct Step {
     float gravity[3];
 };
 
-struct Change {
+struct PhysicsVelocityChange {
     int body;
     float speed[3], rotation[3];
 };
 
-struct Digest {
+struct PhysicsSnapshotDigest {
     CKDWORD value = 1;
     template<class T> void Add(T v) {
         value = CKComputeDataCRC(reinterpret_cast<const char *>(&v), sizeof(v), value);
@@ -38,7 +37,7 @@ struct Digest {
     }
 };
 
-struct Archive {
+struct PhysicsSnapshotArchive {
     XArray<CKBYTE> *out;
     const CKBYTE *input;
     int remaining;
@@ -61,17 +60,16 @@ struct Archive {
         return value;
     }
 };
-}
 
 struct PhysicsTimeline {
-    XArray<Step> steps;
-    XArray<Change> changes;
+    XArray<PhysicsStep> steps;
+    XArray<PhysicsVelocityChange> changes;
     XArray<CK_ID> bodies;
     CKDWORD baseline = 0;
     bool valid = true;
 
     PhysicsObject *Body(CKIpionManager *manager, int index) const {
-        auto it = manager->m_PhysicsObjects.Find(bodies[index]);
+        PhysicsObjectTable::Iterator it = manager->m_PhysicsObjects.Find(bodies[index]);
         return it == manager->m_PhysicsObjects.End() ? nullptr : &*it;
     }
 
@@ -80,22 +78,22 @@ struct PhysicsTimeline {
             manager->m_PreSimulateCallbacks->m_HasCallbacks || manager->m_PostSimulateCallbacks->m_HasCallbacks ||
             bodies.Size() != manager->GetPhysicsObjectCount()) return false;
         for (int i = 0; i < bodies.Size(); ++i) {
-            auto *body = Body(manager, i);
+            PhysicsObject *body = Body(manager, i);
             if (!body || !body->m_RealObject) return false;
         }
         return true;
     }
 
     CKDWORD Fingerprint(CKIpionManager *manager) const {
-        Digest digest;
+        PhysicsSnapshotDigest digest;
         digest.Add(manager->GetSimulationTime().get_time());
         digest.Add(manager->GetSimulationTimeStep());
         digest.Add(IVP_Environment_External_Clock::Read(manager->GetEnvironment()));
-        const auto *gravity = manager->GetEnvironment()->get_gravity();
+        const IVP_U_Point *gravity = manager->GetEnvironment()->get_gravity();
         for (int j = 0; j < 3; ++j) digest.Add(gravity->k[j]);
         for (int i = 0; i < bodies.Size(); ++i) {
-            auto *body = Body(manager, i);
-            auto *core = body->m_RealObject->get_core();
+            PhysicsObject *body = Body(manager, i);
+            IVP_Core *core = body->m_RealObject->get_core();
             digest.Add(core->get_mass());
             digest.Add(core->upper_limit_radius);
             digest.Add(int(core->movement_state));
@@ -116,11 +114,11 @@ struct PhysicsTimeline {
         return digest.value;
     }
 
-    bool Contacts(CKIpionManager *manager, Archive &ar, bool apply) {
-        auto *contacts = manager->m_ContactManager;
+    bool Contacts(CKIpionManager *manager, PhysicsSnapshotArchive &ar, bool apply) {
+        PhysicsContactManager *contacts = manager->m_ContactManager;
         if (apply) while (contacts->GetRecordCount()) contacts->RemoveRecord(contacts->GetRecordCount()-1);
         for (int i = 0; i < bodies.Size(); ++i) {
-            auto *contact = Body(manager, i)->m_ContactData;
+            PhysicsContactData *contact = Body(manager, i)->m_ContactData;
             int groups = contact ? contact->m_GroupOutputCount : -1;
             if (ar.Transfer(groups) != groups) return false;
             if (!contact) continue;
@@ -133,7 +131,7 @@ struct PhysicsTimeline {
                 contact->m_TimeDelayEnd = end;
             }
             for (int j = 0; j < groups; ++j) {
-                auto &output = contact->m_GroupOutputs[j];
+                PhysicsContactData::GroupOutput &output = contact->m_GroupOutputs[j];
                 int active = ar.Transfer(int(output.active));
                 int number = ar.Transfer(output.number);
                 if (!ar.valid || number < 0) return false;
@@ -144,47 +142,47 @@ struct PhysicsTimeline {
             }
         }
         int count = ar.Transfer(contacts->GetRecordCount());
-        if (count < 0 || count > MaxChanges) return false;
+        if (count < 0 || count > MaxVelocityChanges) return false;
         for (int i = 0; i < count; ++i) {
-            auto *record = ar.out ? contacts->GetRecord(i) : nullptr;
+            PhysicsContactRecord *record = ar.out ? contacts->GetRecord(i) : nullptr;
             int body = -1;
             if (record) {
-                auto *owner = static_cast<CK3dEntity *>(record->m_PhysicsObject->m_RealObject->client_data);
+                CK3dEntity *owner = static_cast<CK3dEntity *>(record->m_PhysicsObject->m_RealObject->client_data);
                 if (owner) body = bodies.GetPosition(owner->GetID());
             }
             body = ar.Transfer(body);
             int group = ar.Transfer(record ? record->m_Index : 0);
             double time = ar.Transfer(record ? double(record->m_Time.get_time()) : 0.);
             if (!ar.valid || body < 0 || body >= bodies.Size() || !std::isfinite(time)) return false;
-            auto *po = Body(manager, body);
+            PhysicsObject *po = Body(manager, body);
             if (!po->m_ContactData || group < 0 || group >= po->m_ContactData->m_GroupOutputCount) return false;
             if (apply) contacts->AddRecord(po, group, IVP_Time(time));
         }
         return ar.valid;
     }
 
-    bool Transfer(CKIpionManager *manager, Archive &ar, bool apply) {
+    bool Transfer(CKIpionManager *manager, PhysicsSnapshotArchive &ar, bool apply) {
         if (!Stable(manager) || (!ar.out && steps.Size())) return false;
         if (ar.Transfer(baseline) != baseline || ar.Transfer(bodies.Size()) != bodies.Size()) return false;
         int length = ar.Transfer(steps.Size());
-        if (!ar.valid || length < 0 || length > MaxSteps) return false;
+        if (!ar.valid || length < 0 || length > MaxPhysicsSteps) return false;
         CKDWORD expected = length && ar.out ? steps[length-1].result : baseline;
         if (Fingerprint(manager) != expected) return false;
         int cursor = 0;
         for (int i = 0; i < length; ++i) {
-            Step step = ar.Transfer(ar.out ? steps[i] : Step{});
+            PhysicsStep step = ar.Transfer(ar.out ? steps[i] : PhysicsStep{});
             if (!ar.valid || !(step.delta >= 0 && step.delta <= 1) || !std::isfinite(step.smoothed) ||
                 !std::isfinite(step.factor) || step.changes < 0 || step.changes > bodies.Size() ||
-                step.changes > MaxChanges - cursor) return false;
-            for (float component : step.gravity)
-                if (!std::isfinite(component)) return false;
+                step.changes > MaxVelocityChanges - cursor) return false;
+            for (int k = 0; k < 3; ++k)
+                if (!std::isfinite(step.gravity[k])) return false;
             for (int j = 0; j < step.changes; ++j, ++cursor) {
-                Change change = ar.Transfer(ar.out ? changes[cursor] : Change{});
+                PhysicsVelocityChange change = ar.Transfer(ar.out ? changes[cursor] : PhysicsVelocityChange{});
                 if (!ar.valid || change.body < 0 || change.body >= bodies.Size()) return false;
                 for (int k = 0; k < 3; ++k)
                     if (!std::isfinite(change.speed[k]) || !std::isfinite(change.rotation[k])) return false;
                 if (apply) {
-                    auto *core = Body(manager, change.body)->m_RealObject->get_core();
+                    IVP_Core *core = Body(manager, change.body)->m_RealObject->get_core();
                     core->speed_change.set(change.speed[0], change.speed[1], change.speed[2]);
                     core->rot_speed_change.set(change.rotation[0], change.rotation[1], change.rotation[2]);
                     changes.PushBack(change);
@@ -221,17 +219,17 @@ struct PhysicsTimeline {
 };
 
 void AdvancePhysicsTimeline(CKIpionManager *manager) {
-    auto &timeline = *manager->m_Timeline;
-    auto *environment = manager->GetEnvironment();
-    timeline.valid = timeline.Stable(manager) && timeline.steps.Size() < MaxSteps;
+    PhysicsTimeline &timeline = *manager->m_Timeline;
+    IVP_Environment *environment = manager->GetEnvironment();
+    timeline.valid = timeline.Stable(manager) && timeline.steps.Size() < MaxPhysicsSteps;
     VxVector gravity;
     manager->GetGravity(gravity);
-    Step step = {manager->m_DeltaTime, manager->m_PhysicsDeltaTime, manager->m_PhysicsTimeFactor,
+    PhysicsStep step = {manager->m_DeltaTime, manager->m_PhysicsDeltaTime, manager->m_PhysicsTimeFactor,
                  environment->get_movement_check_seed(), IVP_Environment_External_Clock::Read(environment), 0, 0,
                  {gravity.x, gravity.y, gravity.z}};
     for (int i = 0; timeline.valid && i < timeline.bodies.Size(); ++i) {
-        auto *core = timeline.Body(manager, i)->m_RealObject->get_core();
-        Change change = {};
+        IVP_Core *core = timeline.Body(manager, i)->m_RealObject->get_core();
+        PhysicsVelocityChange change = {};
         change.body = i;
         bool changed = false;
         for (int k = 0; k < 3; ++k) {
@@ -240,7 +238,7 @@ void AdvancePhysicsTimeline(CKIpionManager *manager) {
             if (change.speed[k] || change.rotation[k]) changed = true;
         }
         if (changed) {
-            if (timeline.changes.Size() >= MaxChanges) {
+            if (timeline.changes.Size() >= MaxVelocityChanges) {
                 timeline.valid = false;
                 break;
             }
@@ -260,20 +258,27 @@ void EndPhysicsTimeline(CKIpionManager *manager) {
     manager->m_Timeline = nullptr;
 }
 
-namespace {
-bool Capture(void *state, XArray<CKBYTE> &data) {
-    auto *manager = static_cast<CKIpionManager *>(state);
-    Archive ar{&data, nullptr, 8 * 1024 * 1024};
+static bool CapturePhysics(void *state, XArray<CKBYTE> &data) {
+    CKIpionManager *manager = static_cast<CKIpionManager *>(state);
+    PhysicsSnapshotArchive ar{&data, nullptr, 8 * 1024 * 1024};
     return manager->m_Timeline && manager->m_Timeline->Transfer(manager, ar, false);
 }
 
-bool Read(void *state, const CKBYTE *bytes, int size, bool apply) {
-    auto *manager = static_cast<CKIpionManager *>(state);
-    Archive ar{nullptr, bytes, size};
+static bool ReadPhysics(void *state, const CKBYTE *bytes, int size, bool apply) {
+    CKIpionManager *manager = static_cast<CKIpionManager *>(state);
+    PhysicsSnapshotArchive ar{nullptr, bytes, size};
     return manager->m_Timeline && manager->m_Timeline->Transfer(manager, ar, apply);
 }
 
-bool OwnsHandle(void *, CKParameter *parameter) {
+static bool ValidatePhysics(void *state, const CKBYTE *bytes, int size) {
+    return ReadPhysics(state, bytes, size, false);
+}
+
+static bool RestorePhysics(void *state, const CKBYTE *bytes, int size) {
+    return ReadPhysics(state, bytes, size, true);
+}
+
+static bool OwnsPhysicsHandle(void *, CKParameter *parameter) {
     CKBehavior *owner = CKBehavior::Cast(parameter->GetOwner());
     if (!owner || !CKIpionManager::IsPhysicsHandleBehavior(owner->GetPrototypeGuid())) return false;
     for (int i = 0; i < owner->GetLocalParameterCount(); ++i)
@@ -281,23 +286,22 @@ bool OwnsHandle(void *, CKParameter *parameter) {
             return parameter->GetName() && !strcmp(parameter->GetName(), "IVP_Handle");
     return false;
 }
-}
 
 extern "C" PHYSICS_RT_STATE_API int PHYSICS_RT_CALL PhysicsRT_BeginSnapshot(
         void *opaque, CKSnapshotSection *section) {
-    auto *manager = static_cast<CKIpionManager *>(opaque);
+    CKIpionManager *manager = static_cast<CKIpionManager *>(opaque);
     if (!manager || !section || !manager->GetEnvironment() || manager->m_Timeline) return 0;
-    auto *timeline = new PhysicsTimeline;
-    auto &table = manager->m_PhysicsObjects;
-    for (auto it = table.Begin(); it != table.End(); ++it) timeline->bodies.PushBack(it.GetKey());
+    PhysicsTimeline *timeline = new PhysicsTimeline;
+    PhysicsObjectTable &table = manager->m_PhysicsObjects;
+    for (PhysicsObjectTable::Iterator it = table.Begin(); it != table.End(); ++it)
+        timeline->bodies.PushBack(it.GetKey());
     if (!timeline->Stable(manager)) {
         delete timeline;
         return 0;
     }
     timeline->baseline = timeline->Fingerprint(manager);
     manager->m_Timeline = timeline;
-    *section = {TT_PHYSICS_MANAGER_GUID, 2, manager, Capture,
-        [](void *s, const CKBYTE *b, int n) { return Read(s, b, n, false); },
-        [](void *s, const CKBYTE *b, int n) { return Read(s, b, n, true); }, OwnsHandle};
+    *section = {TT_PHYSICS_MANAGER_GUID, 2, manager, CapturePhysics,
+                ValidatePhysics, RestorePhysics, OwnsPhysicsHandle};
     return 1;
 }

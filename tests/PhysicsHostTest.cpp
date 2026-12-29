@@ -427,7 +427,7 @@ static void ObjectAndConstraintLifetimes()
     CKObjectDeclaration *(*fills[])() = {FillBehaviorPhysicsForceDecl, FillBehaviorPhysicsBallJointDecl,
                                          FillBehaviorPhysicsHingeDecl, FillBehaviorSetPhysicsSliderDecl,
                                          FillBehaviorSetPhysicsSpringDecl};
-    for (auto fill : fills)
+    for (CKObjectDeclaration *(*fill)() : fills)
     {
         HostFixture f;
         CK3dEntity *a = f.Entity("A"), *b = f.Entity("B"), *axis = f.Entity("axis");
@@ -710,13 +710,13 @@ static void PhysicsSnapshotRoundTrip()
             if (i == 7) live.manager->SetGravity(VxVector(0, -3.5f, 1));
             live.manager->Simulate(15.f + (i % 3));
         }
-        auto *obj = live.manager->GetPhysicsObject(live.a);
+        PhysicsObject *obj = live.manager->GetPhysicsObject(live.a);
         obj->m_ContactData->m_GroupOutputs[0].number = 1;
         live.manager->GetContactManager()->AddRecord(obj, 0, live.manager->GetSimulationTime());
         // Include a draw between the last recorded step and capture.
         PhysicsRT_GetStateApi(1)->random();
         seed = live.manager->GetEnvironment()->get_movement_check_seed();
-        auto saved = CKRuntimeSnapshot::Capture(live.context, 7, blob, &live.section, 1);
+        CKSnapshotResult saved = CKRuntimeSnapshot::Capture(live.context, 7, blob, &live.section, 1);
         if (saved) std::printf("capture status %d ", int(saved));
         Check(saved == CK_SNAPSHOT_OK, "capture physics scene");
         for (int i = 0; i < 12; ++i) live.manager->Simulate(16);
@@ -731,7 +731,7 @@ static void PhysicsSnapshotRoundTrip()
     void *handle = nullptr;
     fresh.spring->GetLocalParameterValue(0, &handle);
     Check(handle != nullptr, "fresh spring bound");
-    auto result = CKRuntimeSnapshot::Restore(fresh.context, 7, blob.Begin(), blob.Size(), &fresh.section, 1);
+    CKSnapshotResult result = CKRuntimeSnapshot::Restore(fresh.context, 7, blob.Begin(), blob.Size(), &fresh.section, 1);
     if (result) std::printf("restore status %d ", int(result));
     Check(result == CK_SNAPSHOT_OK, "restore physics scene");
     Check(fresh.manager->GetEnvironment()->get_movement_check_seed() == seed, "restore movement check seed");
