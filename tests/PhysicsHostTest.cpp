@@ -589,6 +589,36 @@ static CKParameter *InputValue(CKBehavior *behavior, int index)
     return input->GetRealSource();
 }
 
+static void LegacyPhysicalizeCount()
+{
+    HostFixture f;
+    CK3dEntity *owner = f.Entity("legacy");
+    CKBehavior *behavior = f.Behavior(FillBehaviorPhysicalizeDecl, owner);
+    int convexes = 0, balls = 1;
+    behavior->SetLocalParameterValue(0, &convexes);
+    behavior->SetLocalParameterValue(1, &balls);
+
+    CKParameterLocal *local = behavior->GetLocalParameter(2);
+    local->SetGUID(CKPGUID_VECTOR);
+    VxVector shift(0, 1, -2);
+    int count = 2;
+    std::memcpy(&shift.x, &count, sizeof(count));
+    local->SetValue(&shift);
+    Check(local->GetDataSize() == sizeof(shift), "legacy vector width");
+    behavior->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED);
+    Check(behavior->GetInputParameterCount() == 15, "first word counts two concave meshes");
+
+    shift.x = 0.0f;
+    local->SetValue(&shift);
+    behavior->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED);
+    Check(behavior->GetInputParameterCount() == 13, "sphere only");
+    VxVector center(0, 0, 0);
+    float radius = 1;
+    InputValue(behavior, 11)->SetValue(&center);
+    InputValue(behavior, 12)->SetValue(&radius);
+    Check(f.Run(behavior) == CKBR_OK && f.manager->GetPhysicsObject(owner), "legacy sphere");
+}
+
 static void PhysicalizeAndGlobals()
 {
     HostFixture f;
@@ -844,6 +874,7 @@ int RunPhysicsHostTests(int &total)
                           {"Object and constraint lifetimes", ObjectAndConstraintLifetimes},
                           {"Collision output isolation", CollisionOutputs},
                           {"Contact settings and cleanup", ContactSettingsAndCleanup},
+                          {"Legacy Physicalize count width", LegacyPhysicalizeCount},
                           {"Physicalize, impulse and global behaviors", PhysicalizeAndGlobals},
                           {"Local multiball and double-anchor support", MultiBallAndDoubleAnchor},
                           {"Buoyancy reinstall after reset", BuoyancyReset}};

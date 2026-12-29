@@ -85,6 +85,23 @@ CKERROR CreatePhysicalizeProto(CKBehaviorPrototype **pproto)
 #define COLLISION_SURFACE 10
 #define CONVEX 11
 
+// Older prototypes stored a shift vector in local 2. GetLocalParameterValue
+// copies the entire parameter. Only the first integer belongs in the count.
+static int ConcaveCount(CKBehavior *behavior)
+{
+    int count = 0;
+    CKParameterLocal *local = behavior->GetLocalParameter(2);
+    if (local && local->GetDataSize() > static_cast<int>(sizeof(count)))
+    {
+        const void *data = local->GetReadDataPtr(FALSE);
+        if (data)
+            memcpy(&count, data, sizeof(count));
+    }
+    else
+        behavior->GetLocalParameterValue(2, &count);
+    return count;
+}
+
 int Physicalize(const CKBehaviorContext &behcontext)
 {
     CKBehavior *beh = behcontext.Behavior;
@@ -151,8 +168,7 @@ int Physicalize(const CKBehaviorContext &behcontext)
         if (ballCount < 0)
             ballCount = 0;
 
-        int concaveCount = 0;
-        beh->GetLocalParameterValue(2, &concaveCount);
+        int concaveCount = ConcaveCount(beh);
         if (concaveCount < 0)
             concaveCount = 0;
 
@@ -297,8 +313,7 @@ CKERROR PhysicalizeCallBack(const CKBehaviorContext &behcontext)
             beh->CreateInputParameter(buffer, CKPGUID_FLOAT);
         }
 
-        int concaveCount = 0;
-        beh->GetLocalParameterValue(2, &concaveCount);
+        int concaveCount = ConcaveCount(beh);
         for (int k = 0; k < concaveCount; ++k)
         {
             snprintf(buffer, sizeof(buffer), "concave %d", k + 1);
