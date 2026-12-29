@@ -373,6 +373,32 @@ static void MatrixConversions()
     VxConvertMatrix(matrix, converted);
     VxConvertMatrix(converted, roundtrip);
     Check(std::memcmp(&matrix, &roundtrip, sizeof(matrix)) == 0, "matrix transpose round trip");
+
+    // Halfway between adjacent floats, first with an even and then an odd low bit.
+    const double half = 1.0 / 16777216.0;
+    converted.vv.k[0] = 1.0 + half;
+    converted.vv.k[1] = 1.0 + 3.0 * half;
+    converted.vv.k[2] = -0.0;
+    VxVector position;
+    VxConvertVector(converted.vv, position);
+    Check(Bits(position.x) == 0x3f800000 && Bits(position.y) == 0x3f800002 && Bits(position.z) == 0x80000000,
+          "point conversion preserves ties to even and negative zero");
+    converted.set_elem(1, 2, -converted.vv.k[1]);
+    VxConvertMatrix(converted, roundtrip);
+    Check(Bits(roundtrip[2][1]) == 0xbf800002 && Bits(roundtrip[3][0]) == Bits(position.x) &&
+          Bits(roundtrip[3][1]) == Bits(position.y) && Bits(roundtrip[3][2]) == Bits(position.z),
+          "matrix rotation and translation rounding");
+
+    IVP_U_Quat rotation;
+    rotation.x = converted.vv.k[0];
+    rotation.y = -converted.vv.k[1];
+    rotation.z = converted.vv.k[2];
+    rotation.w = 1.0 + 5.0 * half;
+    VxQuaternion quaternion;
+    VxConvertQuaternion(rotation, quaternion);
+    Check(Bits(quaternion.x) == 0x3f800000 && Bits(quaternion.y) == 0xbf800002 &&
+          Bits(quaternion.z) == 0x80000000 && Bits(quaternion.w) == 0x3f800002,
+          "quaternion conversion preserves component order and rounding");
 }
 
 struct BehaviorPrototypeCounts

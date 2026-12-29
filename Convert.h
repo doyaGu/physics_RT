@@ -10,11 +10,10 @@
 
 inline void VxConvertVector(const IVP_U_Point &in, VxVector &out)
 {
-    VxScalarContext arithmetic;
-    VxScalarInitContext(arithmetic);
-    out.x = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.k[0]));
-    out.y = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.k[1]));
-    out.z = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.k[2]));
+    const VxScalarContext math;
+    out.x = math.Load(in.k[0]).ToFloat();
+    out.y = math.Load(in.k[1]).ToFloat();
+    out.z = math.Load(in.k[2]).ToFloat();
 }
 
 inline void VxConvertVector(const IVP_U_Float_Point &in, VxVector &out)
@@ -40,12 +39,11 @@ inline void VxConvertVector(const VxVector &in, IVP_U_Float_Point &out)
 
 inline void VxConvertQuaternion(const IVP_U_Quat &in, VxQuaternion &out)
 {
-    VxScalarContext arithmetic;
-    VxScalarInitContext(arithmetic);
-    out.x = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.x));
-    out.y = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.y));
-    out.z = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.z));
-    out.w = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.w));
+    const VxScalarContext math;
+    out.x = math.Load(in.x).ToFloat();
+    out.y = math.Load(in.y).ToFloat();
+    out.z = math.Load(in.z).ToFloat();
+    out.w = math.Load(in.w).ToFloat();
 }
 
 inline void VxConvertQuaternion(const VxQuaternion &in, IVP_U_Quat &out)
@@ -58,19 +56,18 @@ inline void VxConvertQuaternion(const VxQuaternion &in, IVP_U_Quat &out)
 
 inline void VxConvertMatrix(const IVP_U_Matrix &in, VxMatrix &out)
 {
-    VxScalarContext arithmetic;
-    VxScalarInitContext(arithmetic);
+    const VxScalarContext math;
     // Transpose
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
-            out[j][i] = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.get_elem(i, j)));
+            out[j][i] = math.Load(in.get_elem(i, j)).ToFloat();
     out[0][3] = 0.0f;
     out[1][3] = 0.0f;
     out[2][3] = 0.0f;
 
-    out[3][0] = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.vv.k[0]));
-    out[3][1] = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.vv.k[1]));
-    out[3][2] = VxScalarStore(arithmetic, VxScalarLoad(arithmetic, in.vv.k[2]));
+    out[3][0] = math.Load(in.vv.k[0]).ToFloat();
+    out[3][1] = math.Load(in.vv.k[1]).ToFloat();
+    out[3][2] = math.Load(in.vv.k[2]).ToFloat();
     out[3][3] = 1.0f;
 }
 
