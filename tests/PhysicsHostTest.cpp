@@ -209,6 +209,28 @@ static void MovementCheckSeeds()
     Check(api->read_seed() == 75, "resume single-context seed access");
 }
 
+static void LookupTiming()
+{
+    HostFixture f;
+    CK3dEntity *entity = f.Entity("lookup");
+    f.context->EnableProfiling(FALSE);
+    f.manager->m_DePhysicalizeTime = -1;
+    Check(!f.manager->GetPhysicsObject(entity, FALSE), "lookup miss");
+    Check(f.manager->m_DePhysicalizeTime >= 0, "default records time");
+
+    f.Ball(entity);
+    f.manager->ResetProfiler();
+    f.manager->SetLookupTimingOutsideProfiling(FALSE);
+    f.manager->m_DePhysicalizeTime = -1;
+    PhysicsObject *object = f.manager->GetPhysicsObject(entity);
+    Check(object && f.manager->m_HasPhysicsCalls == 0, "plain lookup does not count");
+    Check(f.manager->GetPhysicsObject(entity, TRUE) == object, "untimed hit");
+    Check(f.manager->m_DePhysicalizeTime == -1 && f.manager->m_HasPhysicsCalls == 1, "count without clock");
+    f.context->EnableProfiling(TRUE);
+    Check(f.manager->GetPhysicsObject(entity, TRUE) == object, "profiled hit");
+    Check(f.manager->m_DePhysicalizeTime >= 0 && f.manager->m_HasPhysicsCalls == 2, "profiling restores timing");
+}
+
 static void VelocityAndProfiler()
 {
     HostFixture f;
@@ -832,6 +854,7 @@ int RunPhysicsHostTests(int &total)
                           {"Physics snapshot round trip", PhysicsSnapshotRoundTrip},
 #endif
                           {"Movement check seeds", MovementCheckSeeds},
+                          {"Optional lookup timing", LookupTiming},
                           {"Velocity and profiler isolation", VelocityAndProfiler},
                           {"Optional hull provider", HullProvider},
                           {"Convex input precision", ConvexInputPrecision},

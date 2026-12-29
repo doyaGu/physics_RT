@@ -128,6 +128,10 @@ public:
     int GetPhysicsObjectCount() const;
     PhysicsObject *GetPhysicsObject(CK3dEntity *entity);
     PhysicsObject *GetPhysicsObject(CK3dEntity *entity, CKBOOL logging);
+
+    // Lookup counters are always collected. By default Get Profiler Values
+    // also reports times when context profiling is off.
+    void SetLookupTimingOutsideProfiling(CKBOOL enabled) { m_TimeUnprofiledLookups = enabled; }
     void RemovePhysicsObject(CK3dEntity *entity);
 
     int CreatePhysicsObjectOnParameters(CK3dEntity *target, int convexCount, CKMesh **convexes,
@@ -265,11 +269,13 @@ public:
 #endif
 
 private:
+    CKBOOL m_TimeUnprofiledLookups = TRUE;
     PhysicsHullProvider *m_HullStore = nullptr;
     IVP_Compact_Surface *GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
                                                    int concaveCount, CKMesh **concaves, VxVector &scale);
     IVP_Compact_Surface *BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
                                               int concaveCount, CKMesh **concaves, VxVector &scale);
+
 };
 
 #endif // PHYSICS_RT_IPIONMANAGER_H

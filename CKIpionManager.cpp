@@ -22,6 +22,7 @@
 
 #include <float.h>
 #include <limits.h>
+#include <optional>
 #include <string.h>
 
 bool CKIpionManager::IsPhysicsHandleBehavior(CKGUID guid)
@@ -416,26 +417,21 @@ PhysicsObject *CKIpionManager::GetPhysicsObject(CK3dEntity *entity, CKBOOL loggi
     if (!entity)
         return NULL;
 
-    VxTimeProfiler profiler;
+    std::optional<VxTimeProfiler> profiler;
+    if (m_TimeUnprofiledLookups || m_Context->IsProfilingEnable())
+        profiler.emplace();
 
     ++m_HasPhysicsCalls;
+    PhysicsObject *obj = GetPhysicsObject(entity);
+    if (!obj && logging)
+        m_Context->OutputToConsoleEx("You must Physicalize %s ...", entity->GetName());
 
-    PhysicsObject *obj = NULL;
-    PhysicsObjectTable::Iterator it = m_PhysicsObjects.Find(entity->GetID());
-    if (it == m_PhysicsObjects.End())
+    if (profiler)
     {
-        if (logging)
-            m_Context->OutputToConsoleEx("You must Physicalize %s ...", entity->GetName());
+        m_DePhysicalizeTime = profiler->Current();
+        if (m_DePhysicalizeTime > m_HasPhysicsTime)
+            m_HasPhysicsTime = m_DePhysicalizeTime;
     }
-    else
-    {
-        obj = &*it;
-    }
-
-    m_DePhysicalizeTime = profiler.Current();
-    if (m_DePhysicalizeTime > m_HasPhysicsTime)
-        m_HasPhysicsTime = m_DePhysicalizeTime;
-
     return obj;
 }
 
