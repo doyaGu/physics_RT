@@ -1225,15 +1225,12 @@ int CKIpionManager::AddConvexSurface(IVP_SurfaceBuilder_Ledge_Soup *builder, CKM
 
     IVP_U_Vector<IVP_U_Point> points(count);
     IVP_U_Point *pts = new IVP_U_Point[count];
-    VxScalarContext arithmetic;
-    VxScalarInitContext(arithmetic);
+    const VxScalarContext math;
     for (int p = 0; p < count; ++p)
     {
         const VxVector *vertex = vertices[p];
         for (int axis = 0; axis < 3; ++axis)
-            pts[p].k[axis] = VxScalarStoreDouble(arithmetic,
-                VxScalarMultiply(arithmetic, VxScalarLoad(arithmetic, (*vertex)[axis]),
-                                   VxScalarLoad(arithmetic, s[axis])));
+            pts[p].k[axis] = (math.Load((*vertex)[axis]) * s[axis]).ToDouble();
 
         points.add(&pts[p]);
     }
