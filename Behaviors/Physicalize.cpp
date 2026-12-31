@@ -85,6 +85,43 @@ CKERROR CreatePhysicalizeProto(CKBehaviorPrototype **pproto)
 #define COLLISION_SURFACE 10
 #define CONVEX 11
 
+struct PhysicalizeSettings
+{
+    int convexCount;
+    int ballCount;
+    int concaveCount;
+    VxVector shiftMassCenter;
+};
+
+static CKBOOL GetPhysicalizeCount(CKParameterLocal *param, int &count)
+{
+    if (!param || param->GetGUID() != CKPGUID_INT || param->GetDataSize() != sizeof(count) ||
+        param->GetValue(&count) != CK_OK)
+        return FALSE;
+
+    if (count < 0)
+        count = 0;
+    return TRUE;
+}
+
+static CKBOOL GetPhysicalizeSettings(CKBehavior *beh, PhysicalizeSettings &settings)
+{
+    // Older blocks omit Ball Count between the convex and concave counts.
+    const int count = beh->GetLocalParameterCount();
+    if (count != 3 && count != 4)
+        return FALSE;
+
+    settings.ballCount = 0;
+    if (!GetPhysicalizeCount(beh->GetLocalParameter(0), settings.convexCount) ||
+        (count == 4 && !GetPhysicalizeCount(beh->GetLocalParameter(1), settings.ballCount)) ||
+        !GetPhysicalizeCount(beh->GetLocalParameter(count - 2), settings.concaveCount))
+        return FALSE;
+
+    CKParameterLocal *shift = beh->GetLocalParameter(count - 1);
+    return shift && shift->GetGUID() == CKPGUID_VECTOR && shift->GetDataSize() == sizeof(VxVector) &&
+           shift->GetValue(&settings.shiftMassCenter) == CK_OK;
+}
+
 int Physicalize(const CKBehaviorContext &behcontext)
 {
     CKBehavior *beh = behcontext.Behavior;
@@ -141,21 +178,13 @@ int Physicalize(const CKBehaviorContext &behcontext)
 
         CKSTRING collisionSurface = (CKSTRING)beh->GetInputParameterReadDataPtr(COLLISION_SURFACE);
 
-        int convexCount = 1;
-        beh->GetLocalParameterValue(0, &convexCount);
-        if (convexCount < 0)
-            convexCount = 0;
+        PhysicalizeSettings settings;
+        if (!GetPhysicalizeSettings(beh, settings))
+            return CKBR_PARAMETERERROR;
 
-        int ballCount = 0;
-        beh->GetLocalParameterValue(1, &ballCount);
-        if (ballCount < 0)
-            ballCount = 0;
-
-        int concaveCount = 0;
-        beh->GetLocalParameterValue(2, &concaveCount);
-        if (concaveCount < 0)
-            concaveCount = 0;
-
+        const int convexCount = settings.convexCount;
+        const int ballCount = settings.ballCount;
+        const int concaveCount = settings.concaveCount;
         int pos = CONVEX;
         CKMesh **convexMeshes = (convexCount > 0) ? new CKMesh *[convexCount] : NULL;
         VxVector *ballPositions = (ballCount > 0) ? new VxVector[ballCount] : NULL;
@@ -180,12 +209,8 @@ int Physicalize(const CKBehaviorContext &behcontext)
 
         for (int k = 0; k < concaveCount; ++k)
             concaveMeshes[k] = (CKMesh *)beh->GetInputParameterObject(pos + k);
-        pos += concaveCount;
 
-        VxVector shiftMassCenter;
-        beh->GetLocalParameterValue(3, &shiftMassCenter);
-        VxVector *shiftMassCenterPtr = (!autoCalcMassCenter) ? &shiftMassCenter : NULL;
-
+        VxVector *shiftMassCenterPtr = autoCalcMassCenter ? NULL : &settings.shiftMassCenter;
         IVP_Material *material = new IVP_Material_Simple(friction, elasticity);
         int ret = man->CreatePhysicsObjectOnParameters(ent, convexCount, convexMeshes, ballCount, ballPositions, ballRadii,
                                                        concaveCount, concaveMeshes,
@@ -270,8 +295,11 @@ CKERROR PhysicalizeCallBack(const CKBehaviorContext &behcontext)
     break;
     case CKM_BEHAVIORSETTINGSEDITED:
     {
-        char buffer[128];
+        PhysicalizeSettings settings;
+        if (!GetPhysicalizeSettings(beh, settings))
+            return CKERR_INVALIDPARAMETER;
 
+        char buffer[128];
         int inputParamCount = beh->GetInputParameterCount();
         while (inputParamCount > CONVEX)
         {
@@ -279,17 +307,13 @@ CKERROR PhysicalizeCallBack(const CKBehaviorContext &behcontext)
             CKDestroyObject(paramIn);
         }
 
-        int convexCount = 1;
-        beh->GetLocalParameterValue(0, &convexCount);
-        for (int i = 0; i < convexCount; ++i)
+        for (int i = 0; i < settings.convexCount; ++i)
         {
             snprintf(buffer, sizeof(buffer), "convex %d", i + 1);
             beh->CreateInputParameter(buffer, CKPGUID_MESH);
         }
 
-        int ballCount = 0;
-        beh->GetLocalParameterValue(1, &ballCount);
-        for (int j = 0; j < ballCount; ++j)
+        for (int j = 0; j < settings.ballCount; ++j)
         {
             snprintf(buffer, sizeof(buffer), "ball position %d", j + 1);
             beh->CreateInputParameter(buffer, CKPGUID_VECTOR);
@@ -297,9 +321,7 @@ CKERROR PhysicalizeCallBack(const CKBehaviorContext &behcontext)
             beh->CreateInputParameter(buffer, CKPGUID_FLOAT);
         }
 
-        int concaveCount = 0;
-        beh->GetLocalParameterValue(2, &concaveCount);
-        for (int k = 0; k < concaveCount; ++k)
+        for (int k = 0; k < settings.concaveCount; ++k)
         {
             snprintf(buffer, sizeof(buffer), "concave %d", k + 1);
             beh->CreateInputParameter(buffer, CKPGUID_MESH);
