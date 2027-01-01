@@ -33,7 +33,6 @@ set(PHYSICS_RT_SOURCES
         PhysicsState.h
         PhysicsStateClock.h
         Convert.h
-        PhysicsSDK.h
         ${PHYSICS_RT_BEHAVIOR_SOURCES}
 )
 if (CK2_ENABLE_RUNTIME_SNAPSHOT)

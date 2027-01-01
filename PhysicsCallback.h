@@ -1,7 +1,7 @@
 #ifndef PHYSICS_RT_PHYSICSCALLBACK_H
 #define PHYSICS_RT_PHYSICSCALLBACK_H
 
-#include "PhysicsSDK.h"
+#include "CKAll.h"
 
 #include "ivu_types.hxx"
 #include "ivu_vector.hxx"
