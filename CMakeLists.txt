@@ -68,7 +68,7 @@ if (_module_tests_enabled AND TARGET CK2_3DStatic)
     )
     target_compile_features(physics_rt_regression_tests PRIVATE cxx_std_17)
     target_compile_definitions(physics_rt_regression_tests PRIVATE
-            CKBB_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+            PHYSICS_RT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     )
     target_include_directories(physics_rt_regression_tests PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}"

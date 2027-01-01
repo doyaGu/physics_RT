@@ -42,7 +42,7 @@ static bool NearlyEqual(const VxVector &lhs, const VxVector &rhs, float epsilon 
 
 static XText ReadSource(const char *relativePath)
 {
-    std::ifstream file((XText(CKBB_SOURCE_DIR) + "/" + relativePath).CStr(), std::ios::binary);
+    std::ifstream file((XText(PHYSICS_RT_SOURCE_DIR) + "/" + relativePath).CStr(), std::ios::binary);
     Check(static_cast<bool>(file), "Unable to read physics source file");
     XTextStream contents;
     contents << file.rdbuf();
@@ -249,8 +249,8 @@ static void PhysicsWorldMatrixUpdatesKeepWorldScaleStable()
 
 static void CollisionCacheReusesShapesBySurfaceName()
 {
-    const XText managerSource = ReadSource("physics_RT/CKIpionManager.cpp");
-    const XText behaviorSource = ReadSource("physics_RT/Behaviors/Physicalize.cpp");
+    const XText managerSource = ReadSource("CKIpionManager.cpp");
+    const XText behaviorSource = ReadSource("Behaviors/Physicalize.cpp");
 
     Check(managerSource.Find("BuildCollisionSurfaceKey") == XText::NPos,
           "Collision cache keys must not be derived from mesh or transform state");
